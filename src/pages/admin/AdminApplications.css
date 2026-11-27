@@ -1,0 +1,41 @@
+.apv-intro { margin: 4px 0 12px; color: #6b7280; font-size: 0.9rem; }
+.apv-name { background: none; border: none; padding: 0; font: inherit; font-weight: 600; color: inherit; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: #cbd5e1; text-underline-offset: 3px; }
+.apv-name:hover { text-decoration-color: currentColor; }
+.apv-row { cursor: pointer; }
+.apv-row:hover { background: #f8fafc; }
+.apv-none { background: #f3f4f6; color: #6b7280; }
+.apv-summary { margin: 0 0 8px; font-size: 0.9rem; color: #6b7280; }
+
+.apv-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.apv-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.apv-back { margin-bottom: 12px; }
+.apv-photo { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid #e5e7eb; }
+.apv-saved { margin: 4px 0 0; font-size: 0.85rem; color: #6b7280; }
+
+.apv-section { margin-top: 22px; padding-top: 14px; border-top: 1px solid #e5e7eb; }
+.apv-section > h2 { margin: 0 0 10px; }
+.apv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px 16px; margin: 0; }
+.apv-item { min-width: 0; }
+.apv-item dt { font-size: 0.8rem; color: #6b7280; margin: 0; }
+.apv-item dd { margin: 2px 0 0; font-weight: 500; white-space: pre-wrap; overflow-wrap: anywhere; border-bottom: 1px solid #f1f5f9; padding-bottom: 4px; min-height: 1.2em; }
+.apv-wide { grid-column: 1 / -1; }
+.apv-block { border: 1px solid #e5e7eb; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+.apv-block h3 { margin: 0 0 8px; font-size: 0.95rem; }
+.apv-sign { display: none; }
+
+@media (max-width: 640px) {
+  .apv-grid { grid-template-columns: 1fr; }
+  .apv-name { min-height: 44px; display: inline-flex; align-items: center; }
+  .apv-actions { width: 100%; }
+  .apv-actions button { flex: 1; min-height: 44px; }
+  .apv-back { width: 100%; min-height: 44px; }
+}
+
+@media print {
+  .apv-sign { display: flex; align-items: flex-end; gap: 8px; height: 56px; margin: 8px 0 12px; }
+  .apv-sign span { white-space: nowrap; }
+  .apv-sign::after { content: ""; flex: 1; border-bottom: 1px solid #000; }
+  .apv-grid { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .apv-block { break-inside: avoid; }
+  .apv-section { break-inside: avoid-page; }
+}

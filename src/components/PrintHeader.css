@@ -1,0 +1,27 @@
+.print-header { display: none; }
+
+@media print {
+  .print-header { display: block; margin-bottom: 8px; }
+  .print-header-top { position: relative; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+  .print-header-brand { display: flex; align-items: center; gap: 12px; }
+  .print-header-logo { height: 64px; width: auto; }
+  .print-header-text {
+    color: #1e3a8a; font-weight: 700; font-size: 15px; line-height: 1.25; text-transform: uppercase;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+
+  /* Photo box at the top right. Change the two sizes together (2in = full 2x2). */
+  .print-header-photo {
+    width: 1.5in; height: 1.5in; flex: none; border: 1px solid #000; overflow: hidden;
+    display: flex; align-items: center; justify-content: center; font-size: 11px; color: #555;
+  }
+  .print-header-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+  .print-header-title {
+    text-align: center; font-weight: 700; font-size: 18px;
+    letter-spacing: 0.5px; text-transform: uppercase;
+  }
+  /* Centred on the whole page width, level with the bottom of the photo */
+  .has-photo .print-header-title { position: absolute; left: 0; right: 0; bottom: 6px; }
+  .print-header-top:not(.has-photo) + .print-header-title { margin: 12px 0 8px; }
+}
