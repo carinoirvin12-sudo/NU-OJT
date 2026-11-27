@@ -441,7 +441,9 @@ tbody tr:hover td { background: #fafbfd; }
 .print-only { display: none; }
 
 /* ---------- print (one section) ---------- */
-@page { size: landscape; margin: 10mm; }
+/* Wide grids (DTR, Weekly Reports) print on a landscape page; everything else stays portrait. */
+@page grid { size: landscape; margin: 10mm; }
+.print-landscape { page: grid; }
 @media print {
   .no-print,
   .nav { display: none !important; }
@@ -1114,4 +1116,32 @@ input::-ms-clear { display: none; }
   .application-notice {
     display: none;
   }
+}
+/* ---------- Print: DTR and Weekly Reports grids (clean table with the school header) ---------- */
+@media print {
+  .print-landscape .section-tabs,
+  .print-landscape .dtr-filters { display: none !important; }
+  .print-landscape .dtr-grid { border-collapse: collapse; font-size: 9.5px; table-layout: auto; }
+  .print-landscape .dtr-grid th,
+  .print-landscape .dtr-grid td {
+    border: 1px solid #777 !important;
+    min-width: 0 !important;
+    white-space: normal;
+    vertical-align: middle;
+  }
+  .print-landscape .dtr-grid thead th {
+    background: #e8edf7 !important;
+    color: #000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .print-landscape .dtr-grid tfoot td {
+    background: #f1f4fa !important;
+    font-weight: 700;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .print-landscape .col-name { max-width: none !important; }
+  .print-landscape .dtr-week-cell { min-width: 0 !important; }
+  .print-landscape .dtr-legend { margin: 0 0 6px; font-size: 10px; }
 }

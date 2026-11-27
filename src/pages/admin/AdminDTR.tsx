@@ -9,6 +9,7 @@ import { useSection } from "../../lib/useSection";
 import { parseDtrSheet, buildImportPlan } from "../../lib/dtrImport";
 import type { ImportRow } from "../../lib/dtrImport";
 import ConfirmDialog from "../../components/ConfirmDialog";
+import PrintHeader from "../../components/PrintHeader";
 import { EVAL_KEY, evalInfo, evalLabel, evalDate, crossingWeek } from "../../lib/evaluation";
 import type { Evaluation } from "../../lib/evaluation";
 
@@ -716,7 +717,7 @@ export default function AdminDTR() {
         </div>
       )}
 
-      <div className="card grid-card">
+      <div className="card grid-card print-landscape">
         <div className="page-head">
           <h1>Daily Time Record</h1>
           <div className="head-actions no-print">
@@ -770,10 +771,10 @@ export default function AdminDTR() {
           </div>
         </div>
 
-        <div className="print-only print-title">
-          <h2>OJT Daily Time Record - {section}</h2>
-          <p>Printed {formatDate(today())}</p>
-        </div>
+        <PrintHeader
+          title="Daily Time Record"
+          subtitle={`Section ${section}  |  ${rows.length} student${rows.length === 1 ? "" : "s"}  |  Printed ${formatDate(today())}`}
+        />
 
         <div className="pager section-tabs no-print">
           {sections.map((sec) => (

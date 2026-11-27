@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { load, save, formatDate } from "../../lib/storage";
+import PrintHeader from "../../components/PrintHeader";
 import type { Student, WeeklyReport, DtrRecord } from "../../lib/storage";
 import { getCurrentAccount } from "../../lib/auth";
 import { toast } from "../../lib/toast";
@@ -28,6 +29,12 @@ export default function AdminReports() {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [error, setError] = useState("");
   // The report waiting for "Mark as not passed?" confirmation
+  // Today as YYYY-MM-DD (local time) for the printed header
+  const printedOn = (() => {
+    const d = new Date();
+    const p = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  })();
   const [clearTarget, setClearTarget] = useState<WeeklyReport | null>(null);
 
   const sectionOf = (st: Student) => st.section?.trim() || NO_SECTION;
@@ -207,7 +214,7 @@ export default function AdminReports() {
         </div>
       )}
 
-      <div className="card grid-card">
+      <div className="card grid-card print-landscape">
         <div className="page-head">
           <h1>Weekly Reports</h1>
           <div className="head-actions">
@@ -233,10 +240,18 @@ export default function AdminReports() {
             >
               + Week
             </button>
+            <button className="btn-secondary" onClick={() => window.print()}>
+              Print
+            </button>
           </div>
         </div>
 
-        <div className="pager section-tabs">
+        <PrintHeader
+          title="Weekly Report Submissions"
+          subtitle={`Section ${section}  |  ${rows.length} student${rows.length === 1 ? "" : "s"}  |  Printed ${formatDate(printedOn)}`}
+        />
+
+        <div className="pager section-tabs no-print">
           {sections.map((sec) => (
             <button
               key={sec}

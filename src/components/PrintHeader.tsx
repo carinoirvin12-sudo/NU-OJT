@@ -4,7 +4,16 @@ import "./PrintHeader.css";
  * School header + form title. Only appears when printing.
  * The logo is optional: save it as public/nu-logo.png. If the file is missing, it is skipped.
  */
-export default function PrintHeader({ title, photo }: { title: string; photo?: string }) {
+export default function PrintHeader({
+  title,
+  subtitle,
+  photo,
+}: {
+  title: string;
+  /** Small line under the title, e.g. the section and the print date. */
+  subtitle?: string;
+  photo?: string;
+}) {
   // photo === undefined: no photo box at all. "" : an empty box. A data URL: the picture.
   const showPhoto = photo !== undefined;
   const titleEl = <div className="print-header-title">{title}</div>;
@@ -37,6 +46,7 @@ export default function PrintHeader({ title, photo }: { title: string; photo?: s
         {showPhoto && titleEl}
       </div>
       {!showPhoto && titleEl}
+      {subtitle && <div className="print-header-sub">{subtitle}</div>}
     </div>
   );
 }

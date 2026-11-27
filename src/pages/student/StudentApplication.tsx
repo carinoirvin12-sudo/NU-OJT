@@ -7,6 +7,7 @@ import { toast } from "../../lib/toast";
 import { parseTypedDate } from "../../lib/dateInput";
 import PrintHeader from "../../components/PrintHeader";
 import PrintableForm from "../../components/PrintableForm";
+import ConfirmDialog from "../../components/ConfirmDialog";
 import { APP_KEY, CIVIL_STATUS, blankApplication, blankWork, mergeApplication } from "../../lib/application";
 import type { Application, Contact, Person, School, WorkRow } from "../../lib/application";
 import "./StudentApplication.css";
@@ -119,14 +120,20 @@ export default function StudentApplication() {
   const studentId = getCurrentAccount()?.studentId ?? "";
   const student = load<Student[]>("ojt_students", []).find((s) => s.id === studentId);
 
-  const [form, setForm] = useState<Application>(() => {
+  /** The last SAVED form (or a blank one if nothing was saved yet). */
+  function loadSaved(): Application {
     const all = load<Application[]>(APP_KEY, []);
     return mergeApplication(
       blankApplication(studentId, student?.name ?? ""),
       all.find((a) => a.studentId === studentId)
     );
-  });
+  }
+
+  const [form, setForm] = useState<Application>(loadSaved);
   const [dirty, setDirty] = useState(false);
+  const [askCancel, setAskCancel] = useState(false);
+  // Changing this remounts the fields, so the typed-date boxes show the restored values too.
+  const [resetKey, setResetKey] = useState(0);
   const photoRef = useRef<HTMLInputElement>(null);
 
   async function pickPhoto(e: React.ChangeEvent<HTMLInputElement>) {
@@ -212,6 +219,16 @@ export default function StudentApplication() {
     change({ references: form.references.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
   }
 
+  /** Throws away everything typed since the last Save. Nothing saved is deleted. */
+  function discardChanges() {
+    setForm(loadSaved());
+    setBadDates({});
+    setDirty(false);
+    setAskCancel(false);
+    setResetKey((k) => k + 1);
+    toast("Changes discarded.");
+  }
+
   function saveForm() {
     if (Object.values(badDates).some(Boolean)) {
       toast("Please fix the date fields marked in red first.", "error");
@@ -243,7 +260,7 @@ export default function StudentApplication() {
   return (
     <div className="card">
       <PrintHeader title="Intern Application Form" photo={form.photo} />
-      <div className="no-print">
+      <div className="no-print" key={resetKey}>
       <h1>Application Form</h1>
       <p className="af-intro no-print">
         Fill in your details and press Save. You can come back and edit it anytime.
@@ -511,6 +528,14 @@ export default function StudentApplication() {
         <button type="button" className="btn-add" onClick={saveForm} disabled={!dirty && !!form.updatedAt}>
           Save
         </button>
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={() => setAskCancel(true)}
+          disabled={!dirty}
+        >
+          Cancel
+        </button>
         <button type="button" className="btn-secondary" onClick={() => window.print()}>
           Print
         </button>
@@ -521,6 +546,21 @@ export default function StudentApplication() {
       <div className="af-spacer no-print" aria-hidden="true" />
       </div>
       <PrintableForm form={form} student={student} />
+      {askCancel && (
+        <ConfirmDialog
+          title="Discard your changes?"
+          message={
+            form.updatedAt
+              ? "The form will go back to the last version you saved. What you typed since then will be lost."
+              : "You have not saved this form yet, so it will go back to blank. What you typed will be lost."
+          }
+          confirmLabel="Discard changes"
+          cancelLabel="Keep editing"
+          danger
+          onConfirm={discardChanges}
+          onCancel={() => setAskCancel(false)}
+        />
+      )}
     </div>
   );
 }

@@ -23,5 +23,6 @@
   }
   /* Centred on the whole page width, level with the bottom of the photo */
   .has-photo .print-header-title { position: absolute; left: 0; right: 0; bottom: 6px; }
-  .print-header-top:not(.has-photo) + .print-header-title { margin: 12px 0 8px; }
+  .print-header-top:not(.has-photo) + .print-header-title { margin: 12px 0 4px; }
+  .print-header-sub { text-align: center; font-size: 12px; color: #333; margin: 0 0 10px; }
 }
