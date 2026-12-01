@@ -1,6 +1,8 @@
 import { Link } from "react-router-dom";
+import { usePageTitle } from "../lib/usePageTitle";
 
 export default function NotFound() {
+  usePageTitle("Page not found");
   return (
     <div className="landing">
       <div className="choice-box not-found">

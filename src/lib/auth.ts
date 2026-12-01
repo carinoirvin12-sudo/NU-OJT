@@ -386,5 +386,14 @@ export function deleteStudentsBulk(studentIds: string[]): number | string {
     "ojt_evaluations",
     load<{ studentId: string }[]>("ojt_evaluations", []).filter((r) => !gone.has(r.studentId))
   );
+  save(
+    "ojt_mou",
+    load<{ studentId: string }[]>("ojt_mou", []).filter((r) => !gone.has(r.studentId))
+  );
+  // Application forms (with their 2x2 photos) must not be left behind either.
+  save(
+    "ojt_applications",
+    load<{ studentId: string }[]>("ojt_applications", []).filter((r) => !gone.has(r.studentId))
+  );
   return students.filter((s) => gone.has(s.id)).length;
 }

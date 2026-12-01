@@ -8,6 +8,7 @@ import type { Application, School } from "../../lib/application";
 import PrintHeader from "../../components/PrintHeader";
 import PrintableForm from "../../components/PrintableForm";
 import "./AdminApplications.css";
+import EmptyState from "../../components/EmptyState";
 
 const NO_SECTION = "No section";
 
@@ -52,7 +53,7 @@ export default function AdminApplications() {
     return (
       <div className="card">
         <h1>Application Forms</h1>
-        <p>Add a student first (Students tab).</p>
+        <EmptyState title="No students yet" hint="Add a student first in the Students tab." />
       </div>
     );
   }
@@ -244,7 +245,7 @@ export default function AdminApplications() {
     );
 
   return (
-    <div className="card">
+    <div className="card grid-card">
       <h1>Application Forms</h1>
       <p className="apv-intro">Click a student's name to see their application form.</p>
 

@@ -3,20 +3,25 @@ import Layout from "./components/Layout";
 import RequireRole from "./components/RequireRole";
 import Landing from "./pages/Landing";
 import Login from "./pages/Login";
+import StudentHome from "./pages/student/StudentHome";
 import StudentDTR from "./pages/student/StudentDTR";
 import StudentReport from "./pages/student/StudentReport";
 import StudentApplication from "./pages/student/StudentApplication";
+import StudentMou from "./pages/student/StudentMou";
 import AdminDashboard from "./pages/admin/AdminDashboard";
 import AdminStudents from "./pages/admin/AdminStudents";
 import AdminDTR from "./pages/admin/AdminDTR";
 import AdminReports from "./pages/admin/AdminReports";
 import AdminApplications from "./pages/admin/AdminApplications";
+import AdminMou from "./pages/admin/AdminMou";
 import NotFound from "./pages/NotFound";
 
 const studentLinks = [
+  { to: "/student/home", label: "Home" },
   { to: "/student/dtr", label: "DTR" },
   { to: "/student/report", label: "Weekly Report" },
   { to: "/student/application", label: "Application Form" },
+  { to: "/student/mou", label: "MOU" },
 ];
 
 const adminLinks = [
@@ -25,6 +30,7 @@ const adminLinks = [
   { to: "/admin/dtr", label: "DTR" },
   { to: "/admin/reports", label: "Weekly Reports" },
   { to: "/admin/applications", label: "Applications" },
+  { to: "/admin/mou", label: "MOU" },
 ];
 
 export default function App() {
@@ -37,10 +43,12 @@ export default function App() {
 
         <Route element={<RequireRole role="student" />}>
           <Route path="/student" element={<Layout title="Student" links={studentLinks} />}>
-            <Route index element={<Navigate to="dtr" replace />} />
+            <Route index element={<Navigate to="home" replace />} />
+            <Route path="home" element={<StudentHome />} />
             <Route path="dtr" element={<StudentDTR />} />
             <Route path="report" element={<StudentReport />} />
             <Route path="application" element={<StudentApplication />} />
+            <Route path="mou" element={<StudentMou />} />
           </Route>
         </Route>
 
@@ -52,6 +60,7 @@ export default function App() {
             <Route path="dtr" element={<AdminDTR />} />
             <Route path="reports" element={<AdminReports />} />
             <Route path="applications" element={<AdminApplications />} />
+            <Route path="mou" element={<AdminMou />} />
           </Route>
         </Route>
 

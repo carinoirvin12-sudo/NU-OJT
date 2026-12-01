@@ -1,0 +1,26 @@
+/* Navbar links.
+   Desktop: the wrapper is invisible, so the links lay out exactly as before. */
+.nav-links { display: contents; }
+
+@media (max-width: 640px) {
+  /* Phones: brand and Logout on the first row, then ONE row of links you can swipe sideways,
+     instead of links wrapping onto 3 or 4 rows. */
+  .nav .nav-links {
+    display: flex;
+    order: 2;
+    flex: 1 1 100%;
+    gap: 6px;
+    margin: 0 -12px;
+    padding: 0 12px 2px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .nav .nav-links::-webkit-scrollbar { display: none; }
+  .nav .nav-links a { flex: none; order: 0; }
+}
+
+/* A wide table scrolls sideways inside this box, so the card around it can stay
+   overflow: visible (which is what lets the section tabs stick on phones). */
+.table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }

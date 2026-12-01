@@ -62,8 +62,8 @@ export default function AuthShell({ children }: { children: ReactNode }) {
           </p>
           <ul className="auth-points">
             <li>Track rendered hours per week</li>
-            <li>See weekly report submissions</li>
-            <li>Monitor progress to the required hours</li>
+            <li>See which weekly reports are passed</li>
+            <li>Monitor progress and evaluation milestones</li>
           </ul>
         </div>
       </aside>

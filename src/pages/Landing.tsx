@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import AuthShell from "../components/AuthShell";
+import { usePageTitle } from "../lib/usePageTitle";
 
 function ArrowIcon() {
   return (
@@ -10,6 +11,7 @@ function ArrowIcon() {
 }
 
 export default function Landing() {
+  usePageTitle("Welcome");
   return (
     <AuthShell>
       <div className="choice-box">

@@ -1,0 +1,14 @@
+/* The section tabs sit above the cards as their own bar, so they stay visible under the navbar
+   for the whole page (inside a card they could only stick while that one card was on screen,
+   and on phones they were pushed down on top of the stat cards). */
+.section-tabs.dash-tabs {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border-bottom: none;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+/* "Ready for evaluation" card: blue so it reads as something to do, not a problem. */
+.stat.stat-eval { border-left-color: var(--primary); background: #eef3ff; }
+.stat.stat-eval .stat-value { color: var(--primary); }

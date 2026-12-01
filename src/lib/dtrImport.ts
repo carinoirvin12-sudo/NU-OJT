@@ -1,4 +1,5 @@
 import type { DtrRecord, Student, WeeklyReport } from "./storage";
+import type { SheetData } from "write-excel-file/browser";
 
 /** One student's row from a spreadsheet. `weeks[i]` is null when that week is blank. */
 export type ImportRow = {
@@ -189,4 +190,31 @@ export function studentsFromRows(rows: ImportRow[]): StudentImport[] {
     if (!seen.has(key)) seen.set(key, { studentNo: r.studentNo, name: r.name, sheet: r.sheet, rowNo: r.rowNo });
   }
   return [...seen.values()];
+}
+
+/** Cell colours used in the exported sheets. They match the colours in the grids on screen. */
+export const XLSX_COLORS = {
+  header: "#DCE6FF",
+  total: "#EEF1F6",
+  full: "#EAF6EE",
+  part: "#FFF6E0",
+  low: "#FDECEB",
+  red: "#B3261E",
+};
+
+/** Downloads rows as an .xlsx file. The Excel library is only loaded when this runs. */
+export async function downloadXlsx(
+  fileName: string,
+  sheetName: string,
+  rows: SheetData,
+  widths: number[]
+) {
+  const { default: writeXlsxFile } = await import("write-excel-file/browser");
+  await writeXlsxFile(rows, {
+    // Excel sheet names can't have \ / ? * [ ] : and are at most 31 characters long.
+    sheet: sheetName.replace(/[\\/?*[\]:]/g, "-").slice(0, 31) || "Sheet1",
+    columns: widths.map((width) => ({ width })),
+    stickyRowsCount: 1, // keep the header row in view
+    stickyColumnsCount: 2, // keep # and Student Name in view
+  }).toFile(fileName);
 }

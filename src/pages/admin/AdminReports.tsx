@@ -7,6 +7,9 @@ import { toast } from "../../lib/toast";
 import { useSection } from "../../lib/useSection";
 import { parseTypedDate } from "../../lib/dateInput";
 import ConfirmDialog from "../../components/ConfirmDialog";
+import { downloadXlsx, XLSX_COLORS } from "../../lib/dtrImport";
+import type { Cell, CellObject } from "write-excel-file/browser";
+import EmptyState from "../../components/EmptyState";
 
 const KEY = "ojt_reports";
 const WEEKS_KEY = "ojt_report_weeks"; // how many week columns the admin wants to see (remembered)
@@ -30,11 +33,7 @@ export default function AdminReports() {
   const [error, setError] = useState("");
   // The report waiting for "Mark as not passed?" confirmation
   // Today as YYYY-MM-DD (local time) for the printed header
-  const printedOn = (() => {
-    const d = new Date();
-    const p = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-  })();
+  const printedOn = today();
   const [clearTarget, setClearTarget] = useState<WeeklyReport | null>(null);
 
   const sectionOf = (st: Student) => st.section?.trim() || NO_SECTION;
@@ -59,6 +58,70 @@ export default function AdminReports() {
     all.find((r) => r.studentId === studentId && r.weekNo === week);
   const passedBy = (studentId: string) =>
     Array.from({ length: weekCount }, (_, i) => i + 1).filter((w) => reportOf(studentId, w)).length;
+
+  /** Downloads the students shown as an Excel file: the date passed, or "Not passed", for every week. */
+  async function exportExcel() {
+    const head = (value: string): CellObject => ({
+      value,
+      fontWeight: "bold",
+      backgroundColor: XLSX_COLORS.header,
+      align: "center",
+    });
+    const weeks = Array.from({ length: weekCount }, (_, i) => i + 1);
+    const header: Cell[] = [
+      head("#"),
+      head("Student Name"),
+      head("Student No."),
+      head("Passed"),
+      ...weeks.map((w) => head(`Week ${w}`)),
+    ];
+    const body: Cell[][] = rows.map((st, idx) => [
+      { value: idx + 1, type: Number, align: "center" },
+      st.name,
+      st.studentNo,
+      { value: passedBy(st.id), type: Number, align: "center" },
+      ...weeks.map((w): Cell => {
+        const r = reportOf(st.id, w);
+        if (!r) {
+          return {
+            value: "Not passed",
+            align: "center",
+            textColor: XLSX_COLORS.red,
+            backgroundColor: XLSX_COLORS.low,
+          };
+        }
+        const when = r.submittedOn || r.weekEnd;
+        return {
+          value: when ? formatDate(when) : "Passed",
+          align: "center",
+          backgroundColor: XLSX_COLORS.full,
+        };
+      }),
+    ]);
+    const bold = { fontWeight: "bold", backgroundColor: XLSX_COLORS.total } as const;
+    const totals: Cell[] = [
+      { value: "", ...bold },
+      { value: `Passed (${rows.length} student${rows.length === 1 ? "" : "s"})`, ...bold },
+      { value: "", ...bold },
+      { value: "", ...bold },
+      ...weeks.map((w): Cell => ({
+        value: rows.filter((st) => reportOf(st.id, w)).length,
+        type: Number,
+        align: "center",
+        ...bold,
+      })),
+    ];
+    try {
+      await downloadXlsx(
+        `weekly-reports-${section}-${today()}.xlsx`,
+        section,
+        [header, ...body, totals],
+        [5, 30, 16, 10, ...weeks.map(() => 16)]
+      );
+    } catch {
+      toast("Could not create the Excel file. Please try again.", "error");
+    }
+  }
 
   function persist(next: WeeklyReport[]) {
     setAll(next);
@@ -141,7 +204,7 @@ export default function AdminReports() {
     return (
       <div className="card">
         <h1>Weekly Reports</h1>
-        <p>Add a student first (Students tab).</p>
+        <EmptyState title="No students yet" hint="Add a student first in the Students tab." />
       </div>
     );
   }
@@ -239,6 +302,9 @@ export default function AdminReports() {
               onClick={() => setExtra(weekCount + 1)}
             >
               + Week
+            </button>
+            <button className="btn-secondary" onClick={exportExcel}>
+              Export Excel
             </button>
             <button className="btn-secondary" onClick={() => window.print()}>
               Print

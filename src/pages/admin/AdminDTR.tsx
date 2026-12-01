@@ -6,9 +6,11 @@ import type { Student, DtrRecord, WeeklyReport } from "../../lib/storage";
 import { getCurrentAccount } from "../../lib/auth";
 import { toast } from "../../lib/toast";
 import { useSection } from "../../lib/useSection";
-import { parseDtrSheet, buildImportPlan } from "../../lib/dtrImport";
+import { parseDtrSheet, buildImportPlan, downloadXlsx, XLSX_COLORS } from "../../lib/dtrImport";
+import type { Cell, CellObject } from "write-excel-file/browser";
 import type { ImportRow } from "../../lib/dtrImport";
 import ConfirmDialog from "../../components/ConfirmDialog";
+import EmptyState from "../../components/EmptyState";
 import PrintHeader from "../../components/PrintHeader";
 import { EVAL_KEY, evalInfo, evalLabel, evalDate, crossingWeek } from "../../lib/evaluation";
 import type { Evaluation } from "../../lib/evaluation";
@@ -26,11 +28,13 @@ function daysBetween(start: string, end: string) {
   return Math.round((new Date(end).getTime() - new Date(start).getTime()) / 86400000);
 }
 
-// Quote a CSV cell; prefix risky leading characters so Excel never runs them as formulas.
-function csvCell(v: string) {
-  const safe = /^[=+\-@\t\r]/.test(v) ? "'" + v : v;
-  return `"${safe.replace(/"/g, '""')}"`;
-}
+// Arrow keys: [rows down, weeks right]
+const ARROWS: Record<string, [number, number]> = {
+  ArrowUp: [-1, 0],
+  ArrowDown: [1, 0],
+  ArrowLeft: [0, -1],
+  ArrowRight: [0, 1],
+};
 
 export default function AdminDTR() {
   const isAdmin = getCurrentAccount()?.role === "admin";
@@ -42,6 +46,7 @@ export default function AdminDTR() {
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
   const [imp, setImp] = useState<{
     fileName: string;
     weekCount: number;
@@ -159,42 +164,75 @@ export default function AdminDTR() {
   const editingOld = editingId ? records.find((r) => r.id === editingId) : undefined;
   const showPeriod = !!editingOld?.periodStart;
 
-  function exportCsv() {
-    const header = [
-      "Student Name",
-      "Student No.",
-      "Total Hours",
-      "Required Hours",
-      ...Array.from({ length: maxWeeks }, (_, i) => `Week ${i + 1}`),
+  /** Downloads the students shown (same filters and order) as an Excel file with numbers in the week columns. */
+  async function exportExcel() {
+    const head = (value: string): CellObject => ({
+      value,
+      fontWeight: "bold",
+      backgroundColor: XLSX_COLORS.header,
+      align: "center",
+    });
+    const num = (value: number, extra: Partial<CellObject> = {}): CellObject => ({
+      value,
+      type: Number,
+      align: "center",
+      ...extra,
+    });
+    const header: Cell[] = [
+      head("#"),
+      head("Student Name"),
+      head("Student No."),
+      head("Required Hours"),
+      head("Total Hours"),
+      head("Status"),
+      head("Evaluation"),
+      ...Array.from({ length: maxWeeks }, (_, i) => head(`Week ${i + 1}`)),
     ];
-    const lines = filteredStudents.map((s) => {
+    const body: Cell[][] = rows.map((s, idx) => {
       const weeks = slotsOf(s.id);
-      const total = recordsOf(s.id).reduce((sum, r) => sum + r.totalHours, 0);
+      const total = hoursOf(s.id);
+      const ei = evalInfo(total, evalsOf(s.id));
+      const evaluation =
+        ei.kind === "ready"
+          ? `Ready for evaluation (${ei.milestone} hrs)`
+          : ei.done.length > 0
+            ? `Evaluated: ${ei.done.map((e) => `${e.milestone} hrs`).join(", ")}`
+            : "";
       return [
+        num(idx + 1),
         s.name,
         s.studentNo,
-        String(total),
-        String(s.requiredHours),
-        ...Array.from({ length: maxWeeks }, (_, i) => {
+        num(s.requiredHours),
+        num(round2(total)),
+        totalStatus(total, s.requiredHours).label,
+        evaluation,
+        ...Array.from({ length: maxWeeks }, (_, i): Cell => {
           const r = weeks[i];
-          if (!r) return "";
-          const parts = [`${r.totalHours} hrs`];
-          if (r.periodStart) parts.push(formatPeriod(r.periodStart, r.periodEnd));
-          if (r.dateRecorded) {
-            parts.push(`${r.periodStart ? "Recorded" : "Report"} ${formatDate(r.dateRecorded)}`);
-          }
-          return parts.join(" | ");
+          return r ? num(r.totalHours, { backgroundColor: XLSX_COLORS[cellLevel(r.totalHours)] }) : null;
         }),
       ];
     });
-    const csv =
-      "\uFEFF" + [header, ...lines].map((row) => row.map(csvCell).join(",")).join("\r\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `dtr-${section}-${today()}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const bold = { fontWeight: "bold", backgroundColor: XLSX_COLORS.total } as const;
+    const totals: Cell[] = [
+      { value: "", ...bold },
+      { value: `Total (${rows.length} student${rows.length === 1 ? "" : "s"})`, ...bold },
+      { value: "", ...bold },
+      num(sumRequired, bold),
+      num(round2(sumTotal), bold),
+      { value: "", ...bold },
+      { value: "", ...bold },
+      ...weekSums.map((n): Cell => (n > 0 ? num(round2(n), bold) : { value: "", ...bold })),
+    ];
+    try {
+      await downloadXlsx(
+        `dtr-${section}-${today()}.xlsx`,
+        section,
+        [header, ...body, totals],
+        [5, 30, 16, 14, 12, 14, 28, ...Array.from({ length: maxWeeks }, () => 10)]
+      );
+    } catch {
+      toast("Could not create the Excel file. Please try again.", "error");
+    }
   }
 
   async function onPickFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -285,6 +323,29 @@ export default function AdminDTR() {
     closeImport();
   }
 
+  /** Puts the keyboard focus on the cell at this row and week (both 0-based), like moving around in Excel. */
+  function focusCell(row: number, week: number) {
+    gridRef.current?.querySelector<HTMLElement>(`[data-r="${row}"][data-c="${week}"]`)?.focus();
+  }
+  /** Same, but waits a moment so a cell that was just put back on screen exists. */
+  function focusCellSoon(row: number, week: number) {
+    setTimeout(() => focusCell(row, week), 0);
+  }
+
+  /** Keys on a cell that is not being edited: Enter or Space types hours, the arrow keys move to the next cell. */
+  function cellKeyDown(e: React.KeyboardEvent<HTMLElement>, studentId: string, row: number, week: number) {
+    if (e.target !== e.currentTarget) return; // a key pressed on the Details or Clear button inside the cell
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      startCell(studentId, week);
+      return;
+    }
+    const move = ARROWS[e.key];
+    if (!move) return;
+    e.preventDefault();
+    focusCell(row + move[0], week + move[1]);
+  }
+
   function startCell(studentId: string, week: number) {
     const r = slotsOf(studentId)[week];
     const next = { studentId, week, value: r ? String(r.totalHours) : "" };
@@ -303,8 +364,11 @@ export default function AdminDTR() {
     setCellEdit(null);
   }
 
-  /** Saves the typed hours. moveDown = Enter: continue with the same week of the next student. */
-  function commitCell(moveDown: boolean) {
+  /**
+   * Saves the typed hours. "down" (Enter or Arrow Down) and "up" (Arrow Up) continue typing in the same week
+   * of the next or the previous student. Enter on an emptied box (removeIfEmpty) removes the hours.
+   */
+  function commitCell(move: "none" | "down" | "up", removeIfEmpty = false) {
     const ce = cellRef.current;
     if (!ce) return; // already saved (Enter fires blur right after)
     cancelCell();
@@ -312,7 +376,7 @@ export default function AdminDTR() {
     const rec = slotsOf(ce.studentId)[ce.week];
     if (text === "") {
       // An emptied box + Enter means "remove these hours" (asks first). Clicking away just leaves it as is.
-      if (rec && moveDown) {
+      if (rec && removeIfEmpty) {
         askDelete(rec.id);
         return;
       }
@@ -347,10 +411,11 @@ export default function AdminDTR() {
         save(KEY, next);
       }
     }
-    if (moveDown) {
+    if (move !== "none") {
       const i = rows.findIndex((x) => x.id === ce.studentId);
-      const nextStudent = rows[i + 1];
-      if (nextStudent) startCell(nextStudent.id, ce.week);
+      const target = rows[move === "down" ? i + 1 : i - 1];
+      if (target) startCell(target.id, ce.week);
+      else focusCellSoon(i, ce.week); // first or last student: stay on this cell
     }
   }
 
@@ -531,7 +596,7 @@ export default function AdminDTR() {
     return (
       <div className="card">
         <h1>Daily Time Record</h1>
-        <p>Add a student first (Students tab).</p>
+        <EmptyState title="No students yet" hint="Add a student first in the Students tab." />
       </div>
     );
   }
@@ -759,8 +824,8 @@ export default function AdminDTR() {
             >
               {reading ? "Reading..." : "Import Excel"}
             </button>
-            <button className="btn-link" onClick={exportCsv}>
-              Export CSV
+            <button className="btn-link" onClick={exportExcel}>
+              Export Excel
             </button>
             <button className="btn-link" onClick={() => window.print()}>
               Print
@@ -841,7 +906,12 @@ export default function AdminDTR() {
           </div>
         )}
 
-        <div className="dtr-grid-wrap">
+        <div
+          className="dtr-grid-wrap"
+          ref={gridRef}
+          // Keeps a cell reached with the arrow keys from hiding under the sticky columns and rows.
+          style={{ scrollPaddingLeft: 220, scrollPaddingTop: 44, scrollPaddingBottom: 56 }}
+        >
           <table className="dtr-grid">
             <thead>
               <tr>
@@ -935,7 +1005,7 @@ export default function AdminDTR() {
                       const editingThis = cellEdit?.studentId === s.id && cellEdit.week === i;
                       if (editingThis) {
                         return (
-                          <td key={i} className="dtr-cell dtr-cell-editing">
+                          <td key={i} className="dtr-cell dtr-cell-editing" data-r={rowIdx} data-c={i}>
                             <input
                               className="cell-input"
                               type="number"
@@ -950,15 +1020,19 @@ export default function AdminDTR() {
                               onBlur={() => {
                                 // Ignore the blur caused by moving down to the next cell.
                                 const cur = cellRef.current;
-                                if (cur && cur.studentId === s.id && cur.week === i) commitCell(false);
+                                if (cur && cur.studentId === s.id && cur.week === i) commitCell("none");
                               }}
                               onKeyDown={(e) => {
                                 if (e.key === "Enter") {
                                   e.preventDefault();
-                                  commitCell(true);
+                                  commitCell("down", true);
+                                } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                                  e.preventDefault(); // don't let the number box count up or down
+                                  commitCell(e.key === "ArrowDown" ? "down" : "up");
                                 } else if (e.key === "Escape") {
                                   e.preventDefault();
                                   cancelCell();
+                                  focusCellSoon(rowIdx, i);
                                 }
                               }}
                             />
@@ -970,14 +1044,11 @@ export default function AdminDTR() {
                           key={i}
                           className={`dtr-cell dtr-cell-filled cell-${cellLevel(r.totalHours)}`}
                           tabIndex={0}
+                          data-r={rowIdx}
+                          data-c={i}
                           title="Click to type new hours"
                           onClick={() => startCell(s.id, i)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              startCell(s.id, i);
-                            }
-                          }}
+                          onKeyDown={(e) => cellKeyDown(e, s.id, rowIdx, i)}
                         >
                           <div className="dtr-week-cell">
                             <strong>{r.totalHours} hrs</strong>
@@ -1017,13 +1088,10 @@ export default function AdminDTR() {
                           className="dtr-cell dtr-cell-empty"
                           title="Click to type hours"
                           tabIndex={0}
+                          data-r={rowIdx}
+                          data-c={i}
                           onClick={() => startCell(s.id, i)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              startCell(s.id, i);
-                            }
-                          }}
+                          onKeyDown={(e) => cellKeyDown(e, s.id, rowIdx, i)}
                         >
                           <span className="muted">—</span>
                         </td>

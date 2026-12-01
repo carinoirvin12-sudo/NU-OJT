@@ -5,6 +5,7 @@ import { getAccounts, login, createFirstAdmin, changeStudentPassword } from "../
 import type { Role } from "../lib/storage";
 import AuthShell from "../components/AuthShell";
 import PasswordInput from "../components/PasswordInput";
+import { usePageTitle } from "../lib/usePageTitle";
 
 export default function Login({ role }: { role: Role }) {
   const navigate = useNavigate();
@@ -84,6 +85,7 @@ export default function Login({ role }: { role: Role }) {
   }
 
   const title = role === "admin" ? "Admin Login" : changing ? "Change Password" : "Student Login";
+  usePageTitle(title);
   const subtitle = firstRun
     ? "First time setup: create the admin account"
     : changing

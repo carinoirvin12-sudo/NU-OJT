@@ -3,7 +3,10 @@ import { load, formatDate, formatPeriod } from "../../lib/storage";
 import type { Student, DtrRecord } from "../../lib/storage";
 import { attentionOf, STALE_DAYS } from "../../lib/status";
 import { useSection } from "../../lib/useSection";
+import { EVAL_KEY, evalInfo, evalLabel } from "../../lib/evaluation";
+import type { Evaluation } from "../../lib/evaluation";
 import EmptyState from "../../components/EmptyState";
+import "./AdminDashboard.css";
 
 const ALL = "All";
 const NO_SECTION = "No section";
@@ -13,6 +16,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 export default function AdminDashboard() {
   const students = load<Student[]>("ojt_students", []);
   const records = load<DtrRecord[]>("ojt_dtr_records", []);
+  const evaluations = load<Evaluation[]>(EVAL_KEY, []);
 
   const sectionOf = (s: Student) => s.section?.trim() || NO_SECTION;
   const sections = [...new Set(students.map(sectionOf))].sort((a, b) =>
@@ -45,6 +49,17 @@ export default function AdminDashboard() {
     .sort((a, b) => a.pct - b.pct)
     .slice(0, 5);
 
+  // Students whose hours reached the next evaluation milestone (150, 350 hrs) and are not evaluated yet.
+  const ready = rows
+    .flatMap(({ s, total }) => {
+      const info = evalInfo(total, evaluations.filter((e) => e.studentId === s.id));
+      return info.kind === "ready" ? [{ s, total, milestone: info.milestone }] : [];
+    })
+    .sort(
+      (a, b) =>
+        sectionOf(a.s).localeCompare(sectionOf(b.s)) || (a.s.order ?? 1e9) - (b.s.order ?? 1e9)
+    );
+
   const noRecord = rows.filter((r) => r.attention.kind === "none");
   const stale = rows.filter((r) => r.attention.kind === "stale");
   const attentionCount = noRecord.length + stale.length;
@@ -71,20 +86,25 @@ export default function AdminDashboard() {
 
   return (
     <>
+      <div className="pager section-tabs dash-tabs">
+        {[ALL, ...sections].map((sec) => (
+          <button key={sec} className={sec === view ? "active" : ""} onClick={() => setPick(sec)}>
+            {sec} ({sec === ALL ? students.length : students.filter((s) => sectionOf(s) === sec).length})
+          </button>
+        ))}
+      </div>
+
       <div className="card">
         <h1>Dashboard</h1>
-        <div className="pager section-tabs">
-          {[ALL, ...sections].map((sec) => (
-            <button key={sec} className={sec === view ? "active" : ""} onClick={() => setPick(sec)}>
-              {sec} ({sec === ALL ? students.length : students.filter((s) => sectionOf(s) === sec).length})
-            </button>
-          ))}
-        </div>
 
         <div className="stats">
           <div className="stat">
             <div className="stat-label">Students</div>
             <div className="stat-value">{scoped.length}</div>
+          </div>
+          <div className={ready.length > 0 ? "stat stat-eval" : "stat"}>
+            <div className="stat-label">Ready for evaluation</div>
+            <div className="stat-value">{ready.length}</div>
           </div>
           <div className="stat stat-ok">
             <div className="stat-label">Completed</div>
@@ -108,6 +128,52 @@ export default function AdminDashboard() {
             <div className="progress" aria-hidden="true">
               <div className="progress-bar" style={{ width: `${overall}%` }} />
             </div>
+          </>
+        )}
+      </div>
+
+      <div className="card">
+        <h2>Ready for evaluation</h2>
+        {ready.length === 0 ? (
+          <p className="muted">No one is waiting for an evaluation right now.</p>
+        ) : (
+          <>
+            <p className="muted">
+              These students reached the hours for their next evaluation. Mark it in the DTR page once
+              it is done.
+            </p>
+            <table>
+              <thead>
+                <tr>
+                  <th>Student</th>
+                  {view === ALL && <th>Section</th>}
+                  <th>Hours</th>
+                  <th>Evaluation</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {ready.map(({ s, total, milestone }) => (
+                  <tr key={s.id}>
+                    <td>
+                      {s.name} <span className="muted">({s.studentNo})</span>
+                    </td>
+                    {view === ALL && <td>{sectionOf(s)}</td>}
+                    <td>{round2(total)} hrs</td>
+                    <td>
+                      <span className="chip chip-progress">
+                        {evalLabel(milestone)} ({milestone} hrs)
+                      </span>
+                    </td>
+                    <td>
+                      <Link to="/admin/dtr" onClick={() => setPick(sectionOf(s))}>
+                        Open DTR
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </>
         )}
       </div>

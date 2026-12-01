@@ -362,6 +362,15 @@ export default function AdminStudents() {
       "ojt_evaluations",
       load<{ studentId: string }[]>("ojt_evaluations", []).filter((r) => r.studentId !== id)
     );
+    save(
+      "ojt_mou",
+      load<{ studentId: string }[]>("ojt_mou", []).filter((r) => r.studentId !== id)
+    );
+    // Application form and its 2x2 photo
+    save(
+      "ojt_applications",
+      load<{ studentId: string }[]>("ojt_applications", []).filter((r) => r.studentId !== id)
+    );
     toast("Student deleted.");
   }
 
@@ -635,7 +644,7 @@ export default function AdminStudents() {
         </button>
       </div>
 
-      <div className="card">
+      <div className="card grid-card">
         <h1>Students</h1>
         {students.length > 0 && (
           <input
@@ -699,6 +708,7 @@ export default function AdminStudents() {
         {students.length === 0 ? (
           <p>No students yet.</p>
         ) : (
+          <div className="table-scroll">
           <table>
             <thead>
               <tr>
@@ -743,6 +753,7 @@ export default function AdminStudents() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
 
