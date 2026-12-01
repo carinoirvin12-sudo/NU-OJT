@@ -66,9 +66,39 @@ export function getSession(): Session | null {
   return load<Session | null>("ojt_session", null);
 }
 
+const ACTIVE_KEY = "ojt_last_active";
+let lastActiveHere = 0;
+
+/** Records that the user just did something. Every open tab shares it, so work in one tab keeps the others logged in. */
+export function markActive() {
+  lastActiveHere = Date.now();
+  try {
+    localStorage.setItem(ACTIVE_KEY, String(lastActiveHere));
+  } catch {
+    // Storage is full: this tab still remembers its own activity.
+  }
+}
+
+/** When the user last did something (ms), or null if it was never recorded. */
+export function getLastActive(): number | null {
+  let stored = 0;
+  try {
+    stored = Number(localStorage.getItem(ACTIVE_KEY)) || 0;
+  } catch {
+    // ignore
+  }
+  const latest = Math.max(stored, lastActiveHere);
+  return latest > 0 ? latest : null;
+}
+
 export function setSession(session: Session | null) {
-  if (session) save("ojt_session", session);
-  else localStorage.removeItem("ojt_session");
+  if (session) {
+    save("ojt_session", session);
+    markActive(); // logging in counts as activity
+  } else {
+    localStorage.removeItem("ojt_session");
+    localStorage.removeItem(ACTIVE_KEY);
+  }
 }
 
 function parseIso(iso: string): Date {

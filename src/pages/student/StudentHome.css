@@ -17,10 +17,13 @@
   text-decoration: none;
   transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
 }
-a.home-card:hover {
-  border-color: var(--primary);
-  box-shadow: 0 6px 18px rgba(31, 58, 147, 0.12);
-  transform: translateY(-1px);
+a.home-card:active { transform: none; }
+@media (hover: hover) {
+  a.home-card:hover {
+    border-color: var(--primary);
+    box-shadow: 0 6px 18px rgba(31, 58, 147, 0.12);
+    transform: translateY(-1px);
+  }
 }
 .home-card-label {
   font-size: 0.75rem;
@@ -35,3 +38,4 @@ a.home-card:hover {
 .home-card-wide { grid-column: 1 / -1; }
 .home-evals { margin: 6px 0 0; padding-left: 18px; font-size: 0.9rem; color: var(--muted); }
 .home-link { margin-top: 6px; font-size: 0.88rem; color: var(--primary); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .home-card { transition: none; } a.home-card:hover { transform: none; } }

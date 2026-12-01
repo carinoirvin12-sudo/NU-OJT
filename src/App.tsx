@@ -1,20 +1,36 @@
+import { lazy } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import Layout from "./components/Layout";
 import RequireRole from "./components/RequireRole";
 import Landing from "./pages/Landing";
 import Login from "./pages/Login";
-import StudentHome from "./pages/student/StudentHome";
-import StudentDTR from "./pages/student/StudentDTR";
-import StudentReport from "./pages/student/StudentReport";
-import StudentApplication from "./pages/student/StudentApplication";
-import StudentMou from "./pages/student/StudentMou";
-import AdminDashboard from "./pages/admin/AdminDashboard";
-import AdminStudents from "./pages/admin/AdminStudents";
-import AdminDTR from "./pages/admin/AdminDTR";
-import AdminReports from "./pages/admin/AdminReports";
-import AdminApplications from "./pages/admin/AdminApplications";
-import AdminMou from "./pages/admin/AdminMou";
 import NotFound from "./pages/NotFound";
+
+// Each page is downloaded the first time it is opened, so the first screen loads faster.
+const StudentHome = lazy(() => import("./pages/student/StudentHome"));
+const StudentDTR = lazy(() => import("./pages/student/StudentDTR"));
+const StudentReport = lazy(() => import("./pages/student/StudentReport"));
+const StudentApplication = lazy(() => import("./pages/student/StudentApplication"));
+const StudentMou = lazy(() => import("./pages/student/StudentMou"));
+const AdminDashboard = lazy(() => import("./pages/admin/AdminDashboard"));
+const AdminStudents = lazy(() => import("./pages/admin/AdminStudents"));
+const AdminDTR = lazy(() => import("./pages/admin/AdminDTR"));
+const AdminReports = lazy(() => import("./pages/admin/AdminReports"));
+const AdminApplications = lazy(() => import("./pages/admin/AdminApplications"));
+const AdminMou = lazy(() => import("./pages/admin/AdminMou"));
+
+// After a new version is published, a tab that was left open can no longer find its old page files.
+// Reload once to get the new ones (but never in a loop).
+window.addEventListener("vite:preloadError", () => {
+  try {
+    const last = Number(sessionStorage.getItem("ojt_reloaded_at") || 0);
+    if (Date.now() - last < 10_000) return;
+    sessionStorage.setItem("ojt_reloaded_at", String(Date.now()));
+  } catch {
+    // ignore
+  }
+  window.location.reload();
+});
 
 const studentLinks = [
   { to: "/student/home", label: "Home" },

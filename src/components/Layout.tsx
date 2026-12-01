@@ -1,15 +1,23 @@
-import { useEffect, useRef } from "react";
-import { NavLink, Outlet, Link, useLocation } from "react-router-dom";
-import { setSession } from "../lib/storage";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { NavLink, Outlet, Link, useLocation, useNavigate } from "react-router-dom";
+import { setSession, getSession, getLastActive, markActive } from "../lib/storage";
 import Toaster from "./Toaster";
 import { BRAND } from "../lib/brand";
 import { usePageTitle } from "../lib/usePageTitle";
 import "./Layout.css";
 
+// Logged out after this many minutes without any activity. The last minute shows a warning first.
+const IDLE_MINUTES = 15;
+const WARNING_SECONDS = 60;
+const IDLE_MS = IDLE_MINUTES * 60_000;
+const WARNING_MS = WARNING_SECONDS * 1000;
+const ACTIVITY_EVENTS = ["mousemove", "mousedown", "keydown", "touchstart", "scroll", "wheel"];
+
 type Props = { title: string; links: { to: string; label: string }[] };
 
 export default function Layout({ title, links }: Props) {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   // Tab title: "DTR | Admin | OJT Tracker"
   const current = links.find((l) => pathname.startsWith(l.to));
   usePageTitle(current ? `${current.label} | ${title}` : title);
@@ -41,6 +49,67 @@ export default function Layout({ title, links }: Props) {
       ?.scrollIntoView({ inline: "center", block: "nearest" });
   }, [pathname]);
 
+  // Auto-logout after a while without activity (important on shared computers).
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  const warningRef = useRef(false);
+  useEffect(() => {
+    if (getLastActive() === null) markActive(); // a login from before this feature existed
+
+    let lastMark = 0;
+    function onActivity(e: Event) {
+      // Only moving the mouse does not dismiss the warning; a click, key press or touch does.
+      if (e.type === "mousemove" && warningRef.current) return;
+      const now = Date.now();
+      if (now - lastMark < 1000) return; // at most once a second
+      lastMark = now;
+      markActive();
+      if (warningRef.current) {
+        warningRef.current = false; // the warning goes away right away, not at the next check
+        setSecondsLeft(null);
+      }
+    }
+
+    function check() {
+      if (!getSession()) {
+        navigate("/", { replace: true }); // logged out in another tab
+        return;
+      }
+      const idle = Date.now() - (getLastActive() ?? Date.now());
+      if (idle >= IDLE_MS) {
+        setSession(null);
+        navigate("/", { replace: true });
+        return;
+      }
+      const warn = idle >= IDLE_MS - WARNING_MS;
+      warningRef.current = warn;
+      setSecondsLeft(warn ? Math.ceil((IDLE_MS - idle) / 1000) : null);
+    }
+
+    ACTIVITY_EVENTS.forEach((ev) =>
+      window.addEventListener(ev, onActivity, { passive: true, capture: true })
+    );
+    document.addEventListener("visibilitychange", check);
+    check(); // also catches a session that was left open for days
+    const timer = setInterval(check, 1000);
+    return () => {
+      ACTIVITY_EVENTS.forEach((ev) =>
+        window.removeEventListener(ev, onActivity, { capture: true })
+      );
+      document.removeEventListener("visibilitychange", check);
+      clearInterval(timer);
+    };
+  }, [navigate]);
+
+  function stayLoggedIn() {
+    markActive();
+    warningRef.current = false;
+    setSecondsLeft(null);
+  }
+  function logoutNow() {
+    setSession(null);
+    navigate("/", { replace: true });
+  }
+
   // Clicking the link of the page you are already on scrolls back up too.
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: "smooth" });
 
@@ -63,9 +132,41 @@ export default function Layout({ title, links }: Props) {
         </Link>
       </nav>
       <main className={wide ? "container wide" : "container"}>
-        <Outlet />
+        {/* Each page loads when it is first opened, so the navbar stays and only this part shows "Loading". */}
+        <Suspense
+          fallback={
+            <p style={{ padding: "48px 0", textAlign: "center", color: "var(--muted)" }}>
+              Loading...
+            </p>
+          }
+        >
+          <Outlet />
+        </Suspense>
       </main>
       <Toaster />
+
+      {secondsLeft !== null && (
+        <div className="modal-backdrop no-print" role="alertdialog" aria-modal="true" aria-labelledby="idle-title">
+          <div className="modal">
+            <h2 id="idle-title">Are you still there?</h2>
+            <p>
+              For your security, you will be logged out in{" "}
+              <strong>
+                {secondsLeft} second{secondsLeft === 1 ? "" : "s"}
+              </strong>{" "}
+              because there was no activity.
+            </p>
+            <div className="modal-actions">
+              <button className="btn-add" onClick={stayLoggedIn} autoFocus>
+                Stay logged in
+              </button>
+              <button className="btn-secondary" onClick={logoutNow}>
+                Log out now
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

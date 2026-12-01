@@ -5,6 +5,7 @@ import { useSection } from "../../lib/useSection";
 import { toast } from "../../lib/toast";
 import { MOU_KEY, MOU_STATUSES, DEFAULT_MOU, loadMou, mouOf, mouChip, todayISO } from "../../lib/mou";
 import type { MouRecord, MouStatus } from "../../lib/mou";
+import EmptyState from "../../components/EmptyState";
 import "../mou.css";
 
 const NO_SECTION = "No section";
@@ -33,7 +34,7 @@ export default function AdminMou() {
     return (
       <div className="card">
         <h1>MOU</h1>
-        <p>Add a student first (Students tab).</p>
+        <EmptyState title="No students yet" hint="Add a student first in the Students tab." />
       </div>
     );
   }
@@ -109,7 +110,8 @@ export default function AdminMou() {
       <input
         className="input"
         type="search"
-        placeholder="Search name, student no., or company...."
+        aria-label="Search students"
+        placeholder="Search name, student no., or company..."
         value={search}
         onChange={(e) => setSearch(e.target.value)}
       />
