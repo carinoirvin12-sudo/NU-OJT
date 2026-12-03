@@ -8,25 +8,27 @@
 
 .mou-company { margin: 0 0 12px; font-size: 0.95rem; }
 .mou-steps { list-style: none; margin: 16px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.mou-step { display: flex; align-items: center; gap: 10px; color: #9ca3af; }
+.mou-step { display: flex; align-items: center; gap: 10px; color: var(--muted); }
 .mou-step.is-done { color: #166534; }
-.mou-step.is-current { color: #111827; font-weight: 700; }
+.mou-step.is-current { color: var(--text); font-weight: 700; }
 .mou-step-mark { width: 1.2em; text-align: center; }
 
 .mou-company-cell { font-weight: 600; }
 .mou-cell { text-align: center; width: 110px; }
 
 /* Circles: click one to move the student to that status */
-.mou-circle { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; }
+.mou-circle { position: relative; display: inline-flex; align-items: center; gap: 10px; cursor: pointer; }
+/* In the table the whole cell is the click target, so it is easy to hit with a finger. */
+.mou-cell .mou-circle { width: 100%; min-height: 40px; justify-content: center; }
 .mou-circle input { position: absolute; opacity: 0; width: 0; height: 0; }
 .mou-dot {
   width: 26px; height: 26px; border-radius: 50%; box-sizing: border-box;
-  border: 2px solid #cbd5e1; background: #fff; color: #fff;
+  border: 2px solid var(--muted); background: var(--surface); color: #fff;
   display: inline-flex; align-items: center; justify-content: center;
   font-size: 15px; font-weight: 700; line-height: 1; transition: background 0.12s, border-color 0.12s;
 }
-.mou-circle:hover .mou-dot { border-color: #94a3b8; }
-.mou-circle input:focus-visible + .mou-dot { outline: 2px solid #2563eb; outline-offset: 2px; }
+.mou-circle:hover .mou-dot { border-color: var(--primary); }
+.mou-circle input:focus-visible + .mou-dot { outline: 2px solid var(--primary-mid); outline-offset: 2px; }
 .mou-on-0 .mou-dot { background: #f59e0b; border-color: #f59e0b; }
 .mou-on-1 .mou-dot { background: #2563eb; border-color: #2563eb; }
 .mou-on-2 .mou-dot { background: #16a34a; border-color: #16a34a; }
@@ -36,3 +38,28 @@
 
 .mou-circles { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
 .mou-circle.with-text { min-height: 44px; width: 100%; }
+
+@media (prefers-reduced-motion: reduce) { .mou-dot { transition: none; } }
+
+/* ---------- Admin MOU: companies, each with its interns ---------- */
+.mou-companies { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.mou-co { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.mou-co-head {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px;
+  width: 100%; min-height: 48px; padding: 10px 14px;
+  background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.mou-co-head:hover { background: var(--primary-soft); }
+.mou-co-caret { width: 1em; color: var(--muted); }
+.mou-co-name { flex: 1 1 180px; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+.mou-co-count { color: var(--muted); font-size: 0.85rem; white-space: nowrap; }
+.mou-co-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.mou-co-body { padding: 0 14px 14px; border-top: 1px solid var(--border); }
+.mou-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+.mou-bulk .btn-secondary { font-size: 0.85rem; }
+.mou-co-body .records-table { margin-top: 0; }
+@media (max-width: 640px) {
+  .mou-co-head { padding: 10px 12px; }
+  .mou-co-body { padding: 0 12px 12px; }
+  .mou-bulk .btn-secondary { flex: 1 1 100%; min-height: 40px; }
+}
