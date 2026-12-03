@@ -1,4 +1,6 @@
-import { load, save, getSession, setSession } from "./storage";
+import { FunctionsHttpError } from "@supabase/supabase-js";
+import { supabase } from "./supabase";
+import { load, save, setSession, markActive } from "./storage";
 import type { Account, Role, Student } from "./storage";
 
 const ACCOUNTS_KEY = "ojt_accounts";
@@ -75,7 +77,8 @@ function clearFailures(username: string) {
   save(ATTEMPTS_KEY, all);
 }
 
-/* ---------- accounts and session ---------- */
+
+/* ---------- local student list (moves to Supabase page by page) ---------- */
 
 export function getAccounts(): Account[] {
   return load<Account[]>(ACCOUNTS_KEY, []);
@@ -85,17 +88,90 @@ function saveAccounts(accounts: Account[]) {
   save(ACCOUNTS_KEY, accounts);
 }
 
+/* ---------- Supabase session ---------- */
+
+// Usernames are turned into a fake email. Nothing is ever emailed to it.
+const EMAIL_DOMAIN = "ojt.invalid";
+const emailFor = (username: string) => `${username}@${EMAIL_DOMAIN}`;
+
+type ProfileRow = {
+  id: string;
+  role: Role;
+  username: string;
+  student_id: string | null;
+  must_change: boolean;
+};
+
+function toAccount(p: ProfileRow): Account {
+  // salt and hash are not used with Supabase (the password never leaves Supabase Auth).
+  return {
+    id: p.id,
+    username: p.username,
+    role: p.role,
+    studentId: p.student_id ?? undefined,
+    salt: "",
+    hash: "",
+    mustChange: p.must_change,
+  };
+}
+
+async function fetchProfile(userId: string): Promise<Account | null> {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("id, role, username, student_id, must_change")
+    .eq("id", userId)
+    .maybeSingle();
+  if (error || !data) return null;
+  return toAccount(data as ProfileRow);
+}
+
+// The page code reads the current account synchronously, so it is kept here after it is loaded once.
+let current: Account | null = null;
+
+const ready: Promise<void> = (async () => {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const user = data.session?.user;
+    current = user ? await fetchProfile(user.id) : null;
+  } catch {
+    current = null;
+  }
+})();
+
+// Logged out in another tab (or the session expired): forget the account here too.
+supabase.auth.onAuthStateChange((event) => {
+  if (event === "SIGNED_OUT") current = null;
+});
+
+/** Resolves once the saved session (if any) has been checked. */
+export function whenAuthReady(): Promise<void> {
+  return ready;
+}
+
 export function getCurrentAccount(): Account | null {
-  const session = getSession();
-  if (!session?.accountId) return null;
-  return getAccounts().find((a) => a.id === session.accountId) ?? null;
+  return current;
 }
 
-export function logout() {
+export async function logout() {
+  current = null;
   setSession(null);
+  await supabase.auth.signOut();
 }
 
-/* Verifies username + password for a role. Used by login and change password. */
+/** Turns a failed Edge Function call into a readable message. */
+async function functionError(error: unknown): Promise<string> {
+  if (error instanceof FunctionsHttpError) {
+    try {
+      const body = await error.context.json();
+      if (body?.error) return String(body.error);
+    } catch {
+      // fall through
+    }
+  }
+  return "Could not reach the server. Check your internet and try again.";
+}
+
+/* Signs in and checks that the account has the role the login page is for. */
 async function checkCredentials(
   username: string,
   password: string,
@@ -105,8 +181,22 @@ async function checkCredentials(
   const locked = checkLock(u);
   if (locked) return { error: locked };
 
-  const account = getAccounts().find((a) => a.username === u && a.role === role);
-  if (!account || !(await verifyPassword(password, account))) {
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: emailFor(u),
+    password,
+  });
+  if (error || !data.user) {
+    // A network problem is not a wrong password.
+    if (error && /fetch|network/i.test(error.message)) {
+      return { error: "Could not reach the server. Check your internet and try again." };
+    }
+    recordFailure(u);
+    return { error: "Invalid username or password." };
+  }
+
+  const account = await fetchProfile(data.user.id);
+  if (!account || account.role !== role) {
+    await supabase.auth.signOut();
     recordFailure(u);
     return { error: "Invalid username or password." };
   }
@@ -121,52 +211,74 @@ export async function login(username: string, password: string, role: Role): Pro
   if (!account) return { error };
 
   // Temporary password from the admin: no session until a new password is set.
-  if (account.mustChange) return { mustChange: true };
+  if (account.mustChange) {
+    await supabase.auth.signOut();
+    return { mustChange: true };
+  }
 
-  setSession({ accountId: account.id });
+  current = account;
+  markActive(); // logging in counts as activity
   return {};
 }
 
-/* First-run only: allowed while no admin exists yet. */
+/* ---------- first run: the first admin ---------- */
+
+/** True while no admin exists yet, so the login page shows the setup form. */
+export async function needsAdminSetup(): Promise<boolean> {
+  const { data, error } = await supabase.functions.invoke("bootstrap-admin", {
+    body: { action: "status" },
+  });
+  if (error) return false;
+  return data?.needsSetup === true;
+}
+
+/* Allowed only while no admin exists yet (the server checks this too). */
 export async function createFirstAdmin(username: string, password: string): Promise<string | null> {
-  if (getAccounts().some((a) => a.role === "admin")) return "An admin already exists.";
   const u = username.trim().toLowerCase();
   const err = validateUsername(u) ?? validatePassword(password);
   if (err) return err;
 
-  const { salt, hash } = await hashPassword(password);
-  const account: Account = {
-    id: crypto.randomUUID(),
-    username: u,
-    role: "admin",
-    salt,
-    hash,
-    mustChange: false,
-  };
-  saveAccounts([...getAccounts(), account]);
-  setSession({ accountId: account.id });
-  return null;
+  const { error } = await supabase.functions.invoke("bootstrap-admin", {
+    body: { username: u, password },
+  });
+  if (error) return functionError(error);
+
+  const result = await login(u, password, "admin");
+  return result.error ?? null;
 }
 
 /* ---------- student: change own password (no login needed) ---------- */
 
 export async function changeStudentPassword(
   username: string,
-  current: string,
+  current_: string,
   next: string
 ): Promise<string | null> {
   // The current (or admin-given) password must be correct, and only student accounts qualify.
-  const { account, error } = await checkCredentials(username, current, "student");
+  const { account, error } = await checkCredentials(username, current_, "student");
   if (!account) return error ?? "Invalid username or password.";
 
   const err = validatePassword(next);
-  if (err) return err;
-  if (next === current) return "New password must be different from the current one.";
+  if (err) {
+    await supabase.auth.signOut();
+    return err;
+  }
+  if (next === current_) {
+    await supabase.auth.signOut();
+    return "New password must be different from the current one.";
+  }
 
-  const { salt, hash } = await hashPassword(next);
-  saveAccounts(
-    getAccounts().map((a) => (a.id === account.id ? { ...a, salt, hash, mustChange: false } : a))
-  );
+  const { error: pwErr } = await supabase.auth.updateUser({ password: next });
+  if (pwErr) {
+    await supabase.auth.signOut();
+    return "Could not change the password. Please try again.";
+  }
+  const { error: flagErr } = await supabase
+    .from("profiles")
+    .update({ must_change: false })
+    .eq("id", account.id);
+  await supabase.auth.signOut(); // the student logs in again with the new password
+  if (flagErr) return "Password changed, but the account could not be updated. Tell your admin.";
   return null;
 }
 

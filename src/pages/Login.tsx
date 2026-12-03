@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { getAccounts, login, createFirstAdmin, changeStudentPassword } from "../lib/auth";
+import { needsAdminSetup, login, createFirstAdmin, changeStudentPassword } from "../lib/auth";
 import type { Role } from "../lib/storage";
 import AuthShell from "../components/AuthShell";
 import PasswordInput from "../components/PasswordInput";
@@ -18,7 +18,18 @@ export default function Login({ role }: { role: Role }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const firstRun = role === "admin" && !getAccounts().some((a) => a.role === "admin");
+  // Asked from the server: the setup form shows only while no admin exists yet.
+  const [firstRun, setFirstRun] = useState(false);
+  useEffect(() => {
+    if (role !== "admin") return;
+    let alive = true;
+    needsAdminSetup().then((needs) => {
+      if (alive) setFirstRun(needs);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [role]);
   const changing = role === "student" && mode === "change";
 
   function openChange() {

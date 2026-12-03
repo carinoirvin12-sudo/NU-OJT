@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, Link, useLocation, useNavigate } from "react-router-dom";
-import { setSession, getSession, getLastActive, markActive } from "../lib/storage";
+import { getLastActive, markActive } from "../lib/storage";
+import { getCurrentAccount, logout } from "../lib/auth";
 import Toaster from "./Toaster";
 import { BRAND } from "../lib/brand";
 import { usePageTitle } from "../lib/usePageTitle";
@@ -70,13 +71,13 @@ export default function Layout({ title, links }: Props) {
     }
 
     function check() {
-      if (!getSession()) {
+      if (!getCurrentAccount()) {
         navigate("/", { replace: true }); // logged out in another tab
         return;
       }
       const idle = Date.now() - (getLastActive() ?? Date.now());
       if (idle >= IDLE_MS) {
-        setSession(null);
+        void logout();
         navigate("/", { replace: true });
         return;
       }
@@ -106,7 +107,7 @@ export default function Layout({ title, links }: Props) {
     setSecondsLeft(null);
   }
   function logoutNow() {
-    setSession(null);
+    void logout();
     navigate("/", { replace: true });
   }
 
@@ -127,7 +128,7 @@ export default function Layout({ title, links }: Props) {
             </NavLink>
           ))}
         </div>
-        <Link to="/" className="nav-exit" onClick={() => setSession(null)}>
+        <Link to="/" className="nav-exit" onClick={() => void logout()}>
           Logout
         </Link>
       </nav>
