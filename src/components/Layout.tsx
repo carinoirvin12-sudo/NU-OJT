@@ -8,11 +8,12 @@ import { BRAND } from "../lib/brand";
 import { usePageTitle } from "../lib/usePageTitle";
 import "./Layout.css";
 
-// Logged out after this many minutes without any activity. The last minute shows a warning first.
-const IDLE_MINUTES = 15;
-const WARNING_SECONDS = 60;
-const IDLE_MS = IDLE_MINUTES * 60_000;
-const WARNING_MS = WARNING_SECONDS * 1000;
+// Auto-logout after a period without any activity.
+//  - Admin: 15 minutes (shared computers), with a warning in the last minute.
+//  - Student: 30 days, so they stay logged in on their own phone. No warning pop-up for that.
+const ADMIN_IDLE_MS = 15 * 60_000;
+const STUDENT_IDLE_MS = 30 * 24 * 60 * 60_000;
+const WARNING_MS = 60 * 1000;
 const ACTIVITY_EVENTS = ["mousemove", "mousedown", "keydown", "touchstart", "scroll", "wheel"];
 
 type Props = { title: string; links: { to: string; label: string }[] };
@@ -77,15 +78,17 @@ export default function Layout({ title, links }: Props) {
         navigate("/", { replace: true }); // logged out in another tab
         return;
       }
+      const isStudent = getCurrentAccount()?.role === "student";
+      const limit = isStudent ? STUDENT_IDLE_MS : ADMIN_IDLE_MS;
       const idle = Date.now() - (getLastActive() ?? Date.now());
-      if (idle >= IDLE_MS) {
+      if (idle >= limit) {
         void logout();
         navigate("/", { replace: true });
         return;
       }
-      const warn = idle >= IDLE_MS - WARNING_MS;
+      const warn = !isStudent && idle >= limit - WARNING_MS;
       warningRef.current = warn;
-      setSecondsLeft(warn ? Math.ceil((IDLE_MS - idle) / 1000) : null);
+      setSecondsLeft(warn ? Math.ceil((limit - idle) / 1000) : null);
     }
 
     ACTIVITY_EVENTS.forEach((ev) =>
