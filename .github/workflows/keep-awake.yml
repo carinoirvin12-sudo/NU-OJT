@@ -1,0 +1,33 @@
+name: Keep Supabase awake
+
+# Free Supabase projects pause after ~7 days with almost no database activity.
+# Whenever a Free project is paused, logins and data stop working until someone
+# clicks "Resume project" in the Supabase dashboard.
+#
+# This job runs one small request a day. The request calls the existing
+# bootstrap-admin Edge Function with { action: "status" }, which does a single
+# indexed count on public.profiles. That is enough to count as activity.
+#
+# The key below is the publishable (browser) key. It is already shipped inside
+# the public website, so it is not a secret. Never put the service_role key here.
+
+on:
+  schedule:
+    # 01:30 UTC = 09:30 Asia/Manila
+    - cron: "30 1 * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase
+        run: |
+          code=$(curl -s -o /dev/null -w "%{http_code}" \
+            -X POST "https://obqarwtsbzftagacxzuw.supabase.co/functions/v1/bootstrap-admin" \
+            -H "apikey: sb_publishable_XY_podA2nUD_xCJTJAiNEA_Z0ZcTRqG" \
+            -H "Content-Type: application/json" \
+            -d '{"action":"status"}')
+          echo "HTTP $code"
+          # 200 = the database answered, so the project is awake.
+          test "$code" = "200"
