@@ -1,0 +1,11 @@
+project_id = "obqarwtsbzftagacxzuw"
+
+# Both functions authenticate requests themselves:
+#   bootstrap-admin  - only works while no admin exists
+#   admin-accounts   - requires a signed-in admin (checked with the Auth API)
+# Keep verify_jwt = false when deploying, matching the live project.
+[functions.bootstrap-admin]
+verify_jwt = false
+
+[functions.admin-accounts]
+verify_jwt = false
