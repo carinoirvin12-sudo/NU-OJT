@@ -179,13 +179,25 @@ const SPECS: Record<string, Spec> = {
     idOf: (a) => a.studentId,
     toRow: (a) => {
       const stamp = a.updatedAt ? new Date(a.updatedAt) : null;
+      // The photo lives in Storage; only the path is saved. Older forms kept the picture
+      // inline as a data URL, so that is preserved until the student re-saves the form.
+      const { photo, photoPath, ...rest } = a;
       return {
         student_id: a.studentId,
-        data: a, // the whole form, including the small 2x2 photo
+        data: { ...rest, photo: photo.startsWith("data:") ? photo : "" },
+        photo_path: photoPath || null,
         updated_at: stamp && !isNaN(stamp.getTime()) ? stamp.toISOString() : new Date().toISOString(),
       };
     },
-    fromRow: (r) => ({ ...(r.data as object), studentId: str(r.student_id) }) as unknown as Application,
+    fromRow: (r) => {
+      const form = (r.data ?? {}) as Record<string, unknown>;
+      return {
+        ...form,
+        studentId: str(r.student_id),
+        photo: typeof form.photo === "string" ? form.photo : "",
+        photoPath: str(r.photo_path),
+      } as unknown as Application;
+    },
   }),
 };
 
@@ -280,6 +292,8 @@ export async function hydrate(admin: boolean): Promise<void> {
   profiles = profileRows
     .map((r) => r as unknown as ProfileRow)
     .filter((p) => p.role === "student");
+
+  await attachPhotoUrls((data.get("ojt_applications") ?? []) as Application[]);
 }
 
 /* ---------- upload ---------- */
@@ -309,6 +323,35 @@ const chunks = <T>(list: T[], size: number): T[][] => {
   for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
   return out;
 };
+
+/* ---------- photos ---------- */
+
+const PHOTO_BUCKET = "application-photos";
+const PHOTO_URL_SECONDS = 60 * 60 * 24 * 7; // a fresh URL is made on every login
+
+/** Fills in `photo` with a signed URL for each application that has a stored photo. */
+async function attachPhotoUrls(items: Application[]): Promise<void> {
+  const paths = [...new Set(items.map((a) => a.photoPath).filter(Boolean))];
+  if (paths.length === 0) return;
+
+  try {
+    for (const group of chunks(paths, 100)) {
+      const { data: signed, error } = await supabase.storage
+        .from(PHOTO_BUCKET)
+        .createSignedUrls(group, PHOTO_URL_SECONDS);
+      if (error) continue;
+      const byPath = new Map(
+        (signed ?? []).filter((s) => s.signedUrl).map((s) => [s.path, s.signedUrl])
+      );
+      for (const a of items) {
+        const url = a.photoPath ? byPath.get(a.photoPath) : undefined;
+        if (url) a.photo = url;
+      }
+    }
+  } catch {
+    // A missing photo URL is not fatal: the form still opens and the picture appears after a refresh.
+  }
+}
 
 async function push(s: Spec, upserts: Row[], removed: string[]) {
   if (s.mode === "update-only") {

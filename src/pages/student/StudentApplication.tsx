@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { load, save, formatDate } from "../../lib/storage";
 import type { Student } from "../../lib/storage";
 import { getCurrentAccount } from "../../lib/auth";
+import { supabase } from "../../lib/supabase";
 import { toast } from "../../lib/toast";
 import { parseTypedDate } from "../../lib/dateInput";
 import PrintHeader from "../../components/PrintHeader";
@@ -75,7 +76,8 @@ function DateField({
   );
 }
 
-const PHOTO_SIZE = 300; // px, square. Small on purpose: photos are stored in the browser.
+const PHOTO_SIZE = 300; // px, square. Uploaded to the private Storage bucket, not kept in the form.
+const PHOTO_BUCKET = "application-photos";
 
 /** Centre-crops any picture to a square and shrinks it to a small JPEG (data URL). */
 function squarePhoto(file: File): Promise<string> {
@@ -116,6 +118,37 @@ function squarePhoto(file: File): Promise<string> {
   });
 }
 
+function dataUrlToBlob(dataUrl: string): Blob {
+  const [head, body] = dataUrl.split(",");
+  const mime = /data:([^;]+)/.exec(head)?.[1] ?? "image/jpeg";
+  const binary = atob(body);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
+/** Uploads the cropped JPEG and returns its Storage path plus a fresh signed URL for previewing. */
+async function uploadPhoto(studentId: string, dataUrl: string): Promise<{ path: string; url: string }> {
+  const id = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const path = `${studentId}/${id}.jpg`;
+  const { error } = await supabase.storage
+    .from(PHOTO_BUCKET)
+    .upload(path, dataUrlToBlob(dataUrl), { contentType: "image/jpeg" });
+  if (error) throw error;
+
+  const { data, error: signError } = await supabase.storage
+    .from(PHOTO_BUCKET)
+    .createSignedUrl(path, 60 * 60 * 24 * 7);
+  if (signError || !data) throw signError ?? new Error("no signed URL");
+  return { path, url: data.signedUrl };
+}
+
+function deletePhoto(path: string) {
+  if (!path) return;
+  // Best effort: an old photo left behind is harmless.
+  void supabase.storage.from(PHOTO_BUCKET).remove([path]);
+}
+
 export default function StudentApplication() {
   const studentId = getCurrentAccount()?.studentId ?? "";
   const student = load<Student[]>("ojt_students", []).find((s) => s.id === studentId);
@@ -131,6 +164,8 @@ export default function StudentApplication() {
 
   const [form, setForm] = useState<Application>(loadSaved);
   const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [removedPhoto, setRemovedPhoto] = useState(""); // stored photo hidden until Save
   const [askCancel, setAskCancel] = useState(false);
   // Changing this remounts the fields, so the typed-date boxes show the restored values too.
   const [resetKey, setResetKey] = useState(0);
@@ -224,26 +259,49 @@ export default function StudentApplication() {
     setForm(loadSaved());
     setBadDates({});
     setDirty(false);
+    setRemovedPhoto("");
     setAskCancel(false);
     setResetKey((k) => k + 1);
     toast("Changes discarded.");
   }
 
-  function saveForm() {
+  async function saveForm() {
     if (Object.values(badDates).some(Boolean)) {
       toast("Please fix the date fields marked in red first.", "error");
       return;
     }
-    const next: Application = { ...form, studentId, updatedAt: new Date().toISOString() };
+    if (saving) return;
+    setSaving(true);
+
     const all = load<Application[]>(APP_KEY, []).filter((a) => a.studentId !== studentId);
+    let next: Application = { ...form, studentId, updatedAt: new Date().toISOString() };
+    let oldPhoto = form.photoPath || removedPhoto; // deleted only after the save succeeds
+
+    // A new picture is still a local data URL: upload it first, then save only its path.
+    if (next.photo.startsWith("data:")) {
+      try {
+        const uploaded = await uploadPhoto(studentId, next.photo);
+        next = { ...next, photo: uploaded.url, photoPath: uploaded.path };
+      } catch {
+        setSaving(false);
+        toast("Could not upload the photo. Check your internet and try again.", "error");
+        return;
+      }
+    }
+
     try {
       save(APP_KEY, [...all, next]);
     } catch {
-      toast("Could not save: the browser storage is full. Try a smaller photo.", "error");
+      setSaving(false);
+      toast("Could not save the application form. Please try again.", "error");
       return;
     }
+
+    if (oldPhoto && oldPhoto !== next.photoPath) deletePhoto(oldPhoto);
+    setRemovedPhoto("");
     setForm(next);
     setDirty(false);
+    setSaving(false);
     toast("Application form saved.");
   }
 
@@ -283,7 +341,14 @@ export default function StudentApplication() {
                 {form.photo ? "Change photo" : "Upload photo"}
               </button>
               {form.photo && (
-                <button type="button" className="btn-link" onClick={() => change({ photo: "" })}>
+                <button
+                  type="button"
+                  className="btn-link"
+                  onClick={() => {
+                    setRemovedPhoto(form.photoPath || removedPhoto);
+                    change({ photo: "", photoPath: "" });
+                  }}
+                >
                   Remove
                 </button>
               )}
@@ -525,8 +590,8 @@ export default function StudentApplication() {
       </section>
 
       <div className="af-actions no-print">
-        <button type="button" className="btn-add" onClick={saveForm} disabled={!dirty && !!form.updatedAt}>
-          Save
+        <button type="button" className="btn-add" onClick={saveForm} disabled={saving || (!dirty && !!form.updatedAt)}>
+          {saving ? "Saving..." : "Save"}
         </button>
         <button
           type="button"

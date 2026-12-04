@@ -10,8 +10,10 @@ export const CIVIL_STATUS = ["Single", "Married", "Widowed", "Others"] as const;
 
 export type Application = {
   studentId: string;
-  /** 2x2 formal photo, resized and stored as a small JPEG data URL ("" = none yet) */
+  /** Fresh signed URL for the 2x2 photo ("" = none yet). Never saved to the database. */
   photo: string;
+  /** Path of the photo in the private "application-photos" bucket ("" = none yet). */
+  photoPath: string;
   // Personal information
   fullName: string;
   dob: string;
@@ -56,6 +58,7 @@ export function blankApplication(studentId: string, fullName = ""): Application 
   return {
     studentId,
     photo: "",
+    photoPath: "",
     fullName,
     dob: "",
     civilStatus: "",
