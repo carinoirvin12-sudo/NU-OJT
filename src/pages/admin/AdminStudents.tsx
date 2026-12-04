@@ -2,17 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import readXlsxFile from "read-excel-file/browser";
 import { Link } from "react-router-dom";
 import { load, save } from "../../lib/storage";
-import type { Student, DtrRecord, WeeklyReport } from "../../lib/storage";
+import type { Student, DtrRecord } from "../../lib/storage";
 import {
   createStudentAccount,
   createStudentsBulk,
   usernameFromStudentNo,
-  tempPasswordFor,
-  resetStudentPassword,
-  deleteStudentAccount,
+  resetStudentPasswords,
   deleteStudentsBulk,
   getAccounts,
-  getCredentials,
   getCurrentAccount,
 } from "../../lib/auth";
 import { parseDtrSheet, studentsFromRows } from "../../lib/dtrImport";
@@ -28,8 +25,6 @@ const empty = {
   company: "",
   section: "",
   requiredHours: "",
-  username: "",
-  password: "",
 };
 const SECTIONS = ["ITE401", "ITE402", "ITE403"];
 
@@ -39,11 +34,11 @@ export default function AdminStudents() {
   const [form, setForm] = useState(empty);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // The login sheet. Passwords are random and shown only now, so it must be printed or saved.
   const [creds, setCreds] = useState<{
-    section: string;
-    rows: { name: string; studentNo: string; username: string; password: string | null; state: string }[];
+    title: string;
+    rows: { name: string; studentNo: string; username: string; password: string }[];
   } | null>(null);
-  const [credBusy, setCredBusy] = useState("");
 
   // While the credentials sheet is open, printing shows only that sheet.
   useEffect(() => {
@@ -212,37 +207,19 @@ export default function AdminStudents() {
         (res.skipped.length ? ` Skipped ${res.skipped.length}: ${res.skipped.slice(0, 5).map((x) => `${x.studentNo} (${x.reason})`).join("; ")}${res.skipped.length > 5 ? "..." : ""}` : "")
     );
     setImp(null);
-    toast(`Created ${res.created} student account${res.created === 1 ? "" : "s"}.`);
-  }
-
-  async function openCredentials() {
-    const list = students
-      .filter((x) => sectionOf(x) === section)
-      .sort((a, b) => (a.order ?? 1e9) - (b.order ?? 1e9) || a.name.localeCompare(b.name));
-    setCredBusy("Checking passwords...");
-    const res = await getCredentials(
-      list.map((x) => x.id),
-      (done, total) => setCredBusy(`Checking passwords... ${done} / ${total}`)
-    );
-    setCredBusy("");
-    if (typeof res === "string") {
-      toast(res, "error");
-      return;
-    }
-    window.scrollTo({ top: 0 });
-    setCreds({
-      section,
-      rows: res.map((c) => {
-        const st = list.find((x) => x.id === c.studentId);
-        return {
-          name: st?.name ?? "",
-          studentNo: st?.studentNo ?? "",
+    if (res.credentials.length > 0) {
+      window.scrollTo({ top: 0 });
+      setCreds({
+        title: `${res.credentials.length} new account${res.credentials.length === 1 ? "" : "s"}`,
+        rows: res.credentials.map((c) => ({
+          name: c.name,
+          studentNo: c.studentNo,
           username: c.username,
           password: c.password,
-          state: c.state,
-        };
-      }),
-    });
+        })),
+      });
+    }
+    toast(`Created ${res.created} student account${res.created === 1 ? "" : "s"}.`);
   }
 
   function usernameOf(studentId: string) {
@@ -303,35 +280,56 @@ export default function AdminStudents() {
   async function add() {
     setError("");
     setBusy(true);
-    const err = await createStudentAccount({
-      ...form,
+    const res = await createStudentAccount({
+      name: form.name,
+      studentNo: form.studentNo,
+      company: form.company,
+      section: form.section,
       requiredHours: Number(form.requiredHours) || 0,
     });
     setBusy(false);
-    if (err) {
-      setError(err);
+    if (res.error || !res.credential) {
+      setError(res.error ?? "Could not create the account.");
       return;
     }
+    const c = res.credential;
     setStudents(load("ojt_students", []));
     setAccounts(getAccounts());
     setForm(empty);
+    window.scrollTo({ top: 0 });
+    setCreds({
+      title: c.name,
+      rows: [{ name: c.name, studentNo: c.studentNo, username: c.username, password: c.password }],
+    });
     toast("Student account created.");
   }
 
   async function doReset() {
-    if (!resetTarget || !resetTarget.pw) return;
+    if (!resetTarget) return;
     const { s, pw } = resetTarget;
     setResetTarget(null);
-    const err = await resetStudentPassword(s.id, pw);
-    if (err) toast(err, "error");
-    else toast("Password reset. The student must change it on next login.");
+    // Empty box = the server makes a random password.
+    const res = await resetStudentPasswords([s.id], pw.trim() || undefined);
+    if (typeof res === "string") {
+      toast(res, "error");
+      return;
+    }
+    setAccounts(getAccounts());
+    window.scrollTo({ top: 0 });
+    setCreds({
+      title: s.name,
+      rows: [{ name: s.name, studentNo: s.studentNo, username: res[0].username, password: res[0].password }],
+    });
+    toast("Password reset. The student must change it on next login.");
   }
 
-  function wipeStudents() {
+  async function wipeStudents() {
     const target =
       wipe === "all" ? students : students.filter((x) => sectionOf(x) === section);
     if (target.length === 0 || wipeText.trim().toUpperCase() !== "DELETE") return;
-    const res = deleteStudentsBulk(target.map((x) => x.id));
+    setBusy(true);
+    const res = await deleteStudentsBulk(target.map((x) => x.id));
+    setBusy(false);
     if (typeof res === "string") {
       toast(res, "error");
       return;
@@ -346,31 +344,16 @@ export default function AdminStudents() {
     toast(`Deleted ${res} student${res === 1 ? "" : "s"} and their records.`);
   }
 
-  function doRemove(id: string) {
+  async function doRemove(id: string) {
     if (editing?.id === id) setEditing(null);
-    const next = students.filter((s) => s.id !== id);
-    setStudents(next);
-    save("ojt_students", next);
-    deleteStudentAccount(id);
+    // The server deletes the login, DTR hours, reports, evaluation, MOU, application form and photo.
+    const res = await deleteStudentsBulk([id]);
+    if (typeof res === "string") {
+      toast(res, "error");
+      return;
+    }
+    setStudents(load("ojt_students", []));
     setAccounts(getAccounts());
-    save("ojt_dtr_records", dtr.filter((r) => r.studentId !== id));
-    save(
-      "ojt_reports",
-      load<WeeklyReport[]>("ojt_reports", []).filter((r) => r.studentId !== id)
-    );
-    save(
-      "ojt_evaluations",
-      load<{ studentId: string }[]>("ojt_evaluations", []).filter((r) => r.studentId !== id)
-    );
-    save(
-      "ojt_mou",
-      load<{ studentId: string }[]>("ojt_mou", []).filter((r) => r.studentId !== id)
-    );
-    // Application form and its 2x2 photo
-    save(
-      "ojt_applications",
-      load<{ studentId: string }[]>("ojt_applications", []).filter((r) => r.studentId !== id)
-    );
     toast("Student deleted.");
   }
 
@@ -435,10 +418,11 @@ export default function AdminStudents() {
 
       {creds && (
         <div className="card credentials-sheet">
-          <h1>Student Accounts - {creds.section}</h1>
+          <h1>Student Accounts - {creds.title}</h1>
           <p className="muted">
             Log in with the username and temporary password, then choose a new password. Keep this
-            sheet private.
+            sheet private. <strong>These passwords are shown only now</strong>, so print this sheet
+            before you close it. If a student loses theirs, use Reset Password.
           </p>
           <table>
             <thead>
@@ -458,13 +442,7 @@ export default function AdminStudents() {
                   <td>{r.studentNo}</td>
                   <td>{r.username}</td>
                   <td>
-                    {r.password ? (
-                      <strong>{r.password}</strong>
-                    ) : r.state === "changed" ? (
-                      <span className="muted">Already changed by the student</span>
-                    ) : (
-                      <span className="muted">Set by the admin</span>
-                    )}
+                    <strong>{r.password}</strong>
                   </td>
                 </tr>
               ))}
@@ -540,9 +518,9 @@ export default function AdminStudents() {
                 <p>
                   Username = student number without the dash (example:{" "}
                   <strong>{usernameFromStudentNo(impNew[0].studentNo)}</strong>). Temporary password
-                  = "ojt" + that number (example:{" "}
-                  <strong>{tempPasswordFor(impNew[0].studentNo)}</strong>). Each student must change
-                  it on first login. Company can be set later with Edit.
+                  = a random one for each student, shown once on a sheet you can print after
+                  creating. Each student must change it on first login. Company can be set later
+                  with Edit.
                 </p>
               </>
             )}
@@ -620,24 +598,11 @@ export default function AdminStudents() {
               onChange={(e) => setForm({ ...form, requiredHours: e.target.value })}
             />
           </label>
-          <label>
-            Username
-            <input
-              autoComplete="off"
-              value={form.username}
-              onChange={(e) => setForm({ ...form, username: e.target.value })}
-            />
-          </label>
-          <label>
-            Initial Password
-            <input
-              autoComplete="off"
-              value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
-            />
-          </label>
         </div>
-        <p>The student must change this password on their first login.</p>
+        <p>
+          The username is the student number without the dash. A random temporary password is made
+          and shown once after you create the account. The student must change it on first login.
+        </p>
         {error && <p className="error">{error}</p>}
         <button className="btn-add" onClick={add} disabled={busy}>
           {busy ? "Please wait..." : "Create Account"}
@@ -696,13 +661,6 @@ export default function AdminStudents() {
             <span className="muted">
               Showing {shown.length} of {listed.length}
             </span>
-          </div>
-        )}
-        {students.length > 0 && (
-          <div style={{ margin: "10px 0" }}>
-            <button className="btn-link" onClick={openCredentials} disabled={!!credBusy}>
-              {credBusy || `Credentials sheet for ${section}`}
-            </button>
           </div>
         )}
         {students.length === 0 ? (
@@ -826,7 +784,7 @@ export default function AdminStudents() {
           }
           confirmLabel="Delete student"
           onConfirm={() => {
-            doRemove(delTarget.id);
+            void doRemove(delTarget.id);
             setDelTarget(null);
           }}
           onCancel={() => setDelTarget(null)}
@@ -838,17 +796,16 @@ export default function AdminStudents() {
           title="Reset password"
           message={
             <>
-              Set a new temporary password for <strong>{resetTarget.s.name}</strong>. They must change
-              it on their next login.
+              Set a new temporary password for <strong>{resetTarget.s.name}</strong>. It is shown
+              once after you confirm. They must change it on their next login.
             </>
           }
           confirmLabel="Reset password"
-          confirmDisabled={!resetTarget.pw}
           onConfirm={doReset}
           onCancel={() => setResetTarget(null)}
         >
           <label className="block-label">
-            New temporary password
+            New temporary password (leave empty for a random one)
             <PasswordInput
               autoFocus
               autoComplete="new-password"

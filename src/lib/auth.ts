@@ -1,39 +1,11 @@
 import { FunctionsHttpError } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
 import { load, save, setSession, markActive } from "./storage";
-import type { Account, Role, Student } from "./storage";
+import type { Account, Role } from "./storage";
+import { hydrate, reloadData, clearData, getProfileRows } from "./db";
+import type { ProfileRow } from "./db";
 
-const ACCOUNTS_KEY = "ojt_accounts";
 const ATTEMPTS_KEY = "ojt_attempts";
-const enc = new TextEncoder();
-
-/* ---------- hashing ---------- */
-
-function toHex(bytes: Uint8Array): string {
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-function fromHex(hex: string): Uint8Array<ArrayBuffer> {
-  return new Uint8Array((hex.match(/../g) ?? []).map((h) => parseInt(h, 16)));
-}
-
-async function hashPassword(password: string, saltHex?: string) {
-  const salt = saltHex ? fromHex(saltHex) : crypto.getRandomValues(new Uint8Array(16));
-  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, [
-    "deriveBits",
-  ]);
-  const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", salt, iterations: 120000, hash: "SHA-256" },
-    key,
-    256
-  );
-  return { salt: toHex(salt), hash: toHex(new Uint8Array(bits)) };
-}
-
-async function verifyPassword(password: string, account: Account) {
-  const { hash } = await hashPassword(password, account.salt);
-  return hash === account.hash;
-}
 
 /* ---------- validation ---------- */
 
@@ -77,30 +49,11 @@ function clearFailures(username: string) {
   save(ATTEMPTS_KEY, all);
 }
 
-
-/* ---------- local student list (moves to Supabase page by page) ---------- */
-
-export function getAccounts(): Account[] {
-  return load<Account[]>(ACCOUNTS_KEY, []);
-}
-
-function saveAccounts(accounts: Account[]) {
-  save(ACCOUNTS_KEY, accounts);
-}
-
 /* ---------- Supabase session ---------- */
 
 // Usernames are turned into a fake email. Nothing is ever emailed to it.
 const EMAIL_DOMAIN = "ojt.invalid";
 const emailFor = (username: string) => `${username}@${EMAIL_DOMAIN}`;
-
-type ProfileRow = {
-  id: string;
-  role: Role;
-  username: string;
-  student_id: string | null;
-  must_change: boolean;
-};
 
 function toAccount(p: ProfileRow): Account {
   // salt and hash are not used with Supabase (the password never leaves Supabase Auth).
@@ -133,17 +86,27 @@ const ready: Promise<void> = (async () => {
     const { data } = await supabase.auth.getSession();
     const user = data.session?.user;
     current = user ? await fetchProfile(user.id) : null;
+    if (current) {
+      try {
+        await hydrate(current.role === "admin"); // download this person's data
+      } catch {
+        current = null; // could not load: show the login page, where they can try again
+      }
+    }
   } catch {
     current = null;
   }
 })();
 
-// Logged out in another tab (or the session expired): forget the account here too.
+// Logged out in another tab (or the session expired): forget the account and the data here too.
 supabase.auth.onAuthStateChange((event) => {
-  if (event === "SIGNED_OUT") current = null;
+  if (event === "SIGNED_OUT") {
+    current = null;
+    clearData();
+  }
 });
 
-/** Resolves once the saved session (if any) has been checked. */
+/** Resolves once the saved session (if any) has been checked and its data downloaded. */
 export function whenAuthReady(): Promise<void> {
   return ready;
 }
@@ -154,6 +117,7 @@ export function getCurrentAccount(): Account | null {
 
 export async function logout() {
   current = null;
+  clearData(); // nothing stays in memory on a shared computer
   setSession(null);
   await supabase.auth.signOut();
 }
@@ -216,6 +180,13 @@ export async function login(username: string, password: string, role: Role): Pro
     return { mustChange: true };
   }
 
+  try {
+    await hydrate(account.role === "admin"); // download this person's data
+  } catch {
+    await supabase.auth.signOut();
+    return { error: "Could not load your data. Check your internet and try again." };
+  }
+
   current = account;
   markActive(); // logging in counts as activity
   return {};
@@ -251,11 +222,11 @@ export async function createFirstAdmin(username: string, password: string): Prom
 
 export async function changeStudentPassword(
   username: string,
-  current_: string,
+  currentPassword: string,
   next: string
 ): Promise<string | null> {
   // The current (or admin-given) password must be correct, and only student accounts qualify.
-  const { account, error } = await checkCredentials(username, current_, "student");
+  const { account, error } = await checkCredentials(username, currentPassword, "student");
   if (!account) return error ?? "Invalid username or password.";
 
   const err = validatePassword(next);
@@ -263,7 +234,7 @@ export async function changeStudentPassword(
     await supabase.auth.signOut();
     return err;
   }
-  if (next === current_) {
+  if (next === currentPassword) {
     await supabase.auth.signOut();
     return "New password must be different from the current one.";
   }
@@ -282,230 +253,151 @@ export async function changeStudentPassword(
   return null;
 }
 
-/* ---------- admin only ---------- */
+/* ---------- admin only: student accounts (done by the admin-accounts Edge Function) ---------- */
 
-type NewStudent = {
-  name: string;
-  studentNo: string;
-  company: string;
-  requiredHours: number;
-  section?: string;
-  username: string;
-  password: string;
-};
-
-export async function createStudentAccount(input: NewStudent): Promise<string | null> {
-  if (getCurrentAccount()?.role !== "admin") return "Only the admin can create student accounts.";
-
-  const name = input.name.trim();
-  const studentNo = input.studentNo.trim();
-  const username = input.username.trim().toLowerCase();
-  if (!name || !studentNo) return "Name and student number are required.";
-
-  const err = validateUsername(username) ?? validatePassword(input.password);
-  if (err) return err;
-
-  const accounts = getAccounts();
-  if (accounts.some((a) => a.username === username)) return "Username is already taken.";
-  const students = load<Student[]>("ojt_students", []);
-  if (students.some((s) => s.studentNo === studentNo)) return "Student number already exists.";
-
-  const studentId = crypto.randomUUID();
-  const { salt, hash } = await hashPassword(input.password);
-
-  save("ojt_students", [
-    ...students,
-    {
-      id: studentId,
-      name,
-      studentNo,
-      company: input.company.trim(),
-      requiredHours: input.requiredHours,
-      section: input.section?.trim() || undefined,
-    },
-  ]);
-  saveAccounts([
-    ...accounts,
-    { id: crypto.randomUUID(), username, role: "student", studentId, salt, hash, mustChange: true },
-  ]);
-  return null;
+/** Logins of the students (the admin sees them all). */
+export function getAccounts(): Account[] {
+  return getProfileRows().map(toAccount);
 }
 
-export async function resetStudentPassword(studentId: string, newPassword: string): Promise<string | null> {
-  if (getCurrentAccount()?.role !== "admin") return "Only the admin can reset passwords.";
-  const err = validatePassword(newPassword);
-  if (err) return err;
-
-  const accounts = getAccounts();
-  if (!accounts.some((a) => a.studentId === studentId)) return "This student has no account.";
-
-  const { salt, hash } = await hashPassword(newPassword);
-  saveAccounts(
-    accounts.map((a) => (a.studentId === studentId ? { ...a, salt, hash, mustChange: true } : a))
-  );
-  return null;
+/** Re-downloads the data, e.g. after the server created or deleted students. */
+export async function refreshData() {
+  try {
+    await reloadData();
+  } catch {
+    // the next page refresh will fix it
+  }
 }
 
-export function deleteStudentAccount(studentId: string) {
-  if (getCurrentAccount()?.role !== "admin") return;
-  saveAccounts(getAccounts().filter((a) => a.studentId !== studentId));
+async function callAdmin<T>(body: Record<string, unknown>): Promise<{ data?: T; error?: string }> {
+  if (getCurrentAccount()?.role !== "admin") return { error: "Only the admin can do this." };
+  const { data, error } = await supabase.functions.invoke("admin-accounts", { body });
+  if (error) return { error: await functionError(error) };
+  return { data: data as T };
 }
-
-/* ---------- admin only: create many students at once (Excel import) ---------- */
 
 /** "2023-191275" -> "2023191275" (usernames allow only a-z, 0-9, dot, underscore). */
 export function usernameFromStudentNo(studentNo: string): string {
   return studentNo.toLowerCase().replace(/[^a-z0-9._]/g, "");
 }
 
-/** Temporary password. The student must change it on first login. */
-export function tempPasswordFor(studentNo: string): string {
-  return "ojt" + usernameFromStudentNo(studentNo);
-}
+/** The login of a new student. The password is shown only once, so it must be printed or saved right away. */
+export type CreatedAccount = {
+  studentId: string;
+  studentNo: string;
+  name: string;
+  username: string;
+  password: string;
+};
+
+export type NewStudent = {
+  name: string;
+  studentNo: string;
+  company: string;
+  requiredHours: number;
+  section?: string;
+  order?: number;
+};
 
 export type BulkResult = {
   created: number;
   skipped: { studentNo: string; reason: string }[];
+  credentials: CreatedAccount[];
 };
+
+const CREATE_CHUNK = 50; // the server accepts at most 50 at a time
 
 export async function createStudentsBulk(
-  list: { name: string; studentNo: string; company: string; requiredHours: number; section?: string; order?: number }[],
+  list: NewStudent[],
   onProgress?: (done: number, total: number) => void
 ): Promise<BulkResult | string> {
-  if (getCurrentAccount()?.role !== "admin") return "Only the admin can create student accounts.";
-
-  const accounts = getAccounts();
-  const students = load<Student[]>("ojt_students", []);
-  const takenNos = new Set(students.map((s) => s.studentNo.trim().toLowerCase()));
-  const takenNames = new Set(accounts.map((a) => a.username));
-
-  const newStudents: Student[] = [];
-  const newAccounts: Account[] = [];
+  const credentials: CreatedAccount[] = [];
   const skipped: BulkResult["skipped"] = [];
 
-  for (let i = 0; i < list.length; i++) {
-    const item = list[i];
-    const studentNo = item.studentNo.trim();
-    const name = item.name.trim();
-    const username = usernameFromStudentNo(studentNo);
-    const password = tempPasswordFor(studentNo);
-
-    if (!studentNo || !name) {
-      skipped.push({ studentNo, reason: "Missing name or student number." });
-    } else if (takenNos.has(studentNo.toLowerCase())) {
-      skipped.push({ studentNo, reason: "Already in the system." });
-    } else if (validateUsername(username) || validatePassword(password)) {
-      skipped.push({ studentNo, reason: "Student number cannot be used as a username." });
-    } else if (takenNames.has(username)) {
-      skipped.push({ studentNo, reason: "Username is already taken." });
-    } else {
-      const studentId = crypto.randomUUID();
-      const { salt, hash } = await hashPassword(password);
-      newStudents.push({
-        id: studentId,
-        name,
-        studentNo,
-        company: item.company.trim(),
-        requiredHours: item.requiredHours,
-        section: item.section?.trim() || undefined,
-        order: item.order,
-      });
-      newAccounts.push({
-        id: crypto.randomUUID(),
-        username,
-        role: "student",
-        studentId,
-        salt,
-        hash,
-        mustChange: true,
-      });
-      takenNos.add(studentNo.toLowerCase());
-      takenNames.add(username);
+  for (let i = 0; i < list.length; i += CREATE_CHUNK) {
+    const part = list.slice(i, i + CREATE_CHUNK);
+    const res = await callAdmin<{ created: CreatedAccount[]; skipped: BulkResult["skipped"] }>({
+      action: "create_students",
+      students: part.map((s) => ({
+        studentNo: s.studentNo,
+        name: s.name,
+        section: s.section,
+        sortOrder: s.order,
+        company: s.company,
+        requiredHours: s.requiredHours,
+      })),
+    });
+    if (!res.data) {
+      if (credentials.length === 0) return res.error ?? "Could not create the accounts.";
+      // Some were already created: keep their passwords and report the rest as not done.
+      for (const s of list.slice(i)) {
+        skipped.push({ studentNo: s.studentNo, reason: res.error ?? "Could not reach the server." });
+      }
+      break;
     }
-    onProgress?.(i + 1, list.length);
+    credentials.push(...res.data.created);
+    skipped.push(...res.data.skipped);
+    onProgress?.(Math.min(i + CREATE_CHUNK, list.length), list.length);
   }
 
-  // Save once at the end so a failure halfway leaves nothing half-created.
-  if (newStudents.length > 0) {
-    save("ojt_students", [...students, ...newStudents]);
-    saveAccounts([...accounts, ...newAccounts]);
-  }
-  return { created: newStudents.length, skipped };
+  await refreshData();
+  return { created: credentials.length, skipped, credentials };
 }
 
+export async function createStudentAccount(
+  input: NewStudent
+): Promise<{ error?: string; credential?: CreatedAccount }> {
+  if (!input.name.trim() || !input.studentNo.trim()) {
+    return { error: "Name and student number are required." };
+  }
+  const res = await createStudentsBulk([input]);
+  if (typeof res === "string") return { error: res };
+  if (res.credentials[0]) return { credential: res.credentials[0] };
+  return { error: res.skipped[0]?.reason ?? "Could not create the account." };
+}
 
-/* ---------- admin only: credentials sheet ---------- */
-
-export type CredentialRow = {
-  studentId: string;
-  username: string;
-  password: string | null; // known only while the student still has the default password
-  state: "default" | "changed" | "custom";
-};
+export type ResetResult = { studentId: string; username: string; password: string };
 
 /**
- * For printing. A password is only shown if it is still the default (ojt + student number);
- * we can check that without ever storing a readable password.
+ * Sets a new temporary password. With no password given, each student gets a random one.
+ * The student must choose their own password on the next login.
  */
-export async function getCredentials(
+export async function resetStudentPasswords(
   studentIds: string[],
-  onProgress?: (done: number, total: number) => void
-): Promise<CredentialRow[] | string> {
-  if (getCurrentAccount()?.role !== "admin") return "Only the admin can view credentials.";
-  const accounts = getAccounts();
-  const students = load<Student[]>("ojt_students", []);
-  const rows: CredentialRow[] = [];
-  for (let i = 0; i < studentIds.length; i++) {
-    const acc = accounts.find((a) => a.studentId === studentIds[i]);
-    const st = students.find((s) => s.id === studentIds[i]);
-    if (acc && st) {
-      if (!acc.mustChange) {
-        rows.push({ studentId: st.id, username: acc.username, password: null, state: "changed" });
-      } else {
-        const guess = tempPasswordFor(st.studentNo);
-        const isDefault = await verifyPassword(guess, acc);
-        rows.push({
-          studentId: st.id,
-          username: acc.username,
-          password: isDefault ? guess : null,
-          state: isDefault ? "default" : "custom",
-        });
-      }
-    }
-    onProgress?.(i + 1, studentIds.length);
+  password?: string
+): Promise<ResetResult[] | string> {
+  if (password) {
+    const err = validatePassword(password);
+    if (err) return err;
   }
-  return rows;
+  const res = await callAdmin<{
+    credentials: ResetResult[];
+    skipped: { studentId: string; reason: string }[];
+  }>({ action: "reset_passwords", studentIds, password: password || undefined });
+  if (!res.data) return res.error ?? "Could not reset the password.";
+  await refreshData();
+  if (res.data.credentials.length === 0) {
+    return res.data.skipped[0]?.reason ?? "Could not reset the password.";
+  }
+  return res.data.credentials;
 }
 
-/* ---------- admin only: delete many students at once ---------- */
+const DELETE_CHUNK = 150; // the server accepts at most 150 at a time
 
-/** Deletes the students, their accounts, DTR records and weekly reports. The admin account is never touched. */
-export function deleteStudentsBulk(studentIds: string[]): number | string {
-  if (getCurrentAccount()?.role !== "admin") return "Only the admin can delete students.";
-  const gone = new Set(studentIds);
-  const students = load<Student[]>("ojt_students", []);
-  save("ojt_students", students.filter((s) => !gone.has(s.id)));
-  saveAccounts(getAccounts().filter((a) => !(a.role === "student" && a.studentId && gone.has(a.studentId))));
-  save(
-    "ojt_dtr_records",
-    load<{ studentId: string }[]>("ojt_dtr_records", []).filter((r) => !gone.has(r.studentId))
-  );
-  save(
-    "ojt_reports",
-    load<{ studentId: string }[]>("ojt_reports", []).filter((r) => !gone.has(r.studentId))
-  );
-  save(
-    "ojt_evaluations",
-    load<{ studentId: string }[]>("ojt_evaluations", []).filter((r) => !gone.has(r.studentId))
-  );
-  save(
-    "ojt_mou",
-    load<{ studentId: string }[]>("ojt_mou", []).filter((r) => !gone.has(r.studentId))
-  );
-  // Application forms (with their 2x2 photos) must not be left behind either.
-  save(
-    "ojt_applications",
-    load<{ studentId: string }[]>("ojt_applications", []).filter((r) => !gone.has(r.studentId))
-  );
-  return students.filter((s) => gone.has(s.id)).length;
+/** Deletes the students with their logins, DTR hours, reports, evaluations, MOU and application form. The admin is never touched. */
+export async function deleteStudentsBulk(studentIds: string[]): Promise<number | string> {
+  let deleted = 0;
+  for (let i = 0; i < studentIds.length; i += DELETE_CHUNK) {
+    const res = await callAdmin<{ deleted: number }>({
+      action: "delete_students",
+      studentIds: studentIds.slice(i, i + DELETE_CHUNK),
+    });
+    if (!res.data) {
+      await refreshData();
+      return res.error ?? "Could not delete the students.";
+    }
+    deleted += res.data.deleted;
+  }
+  await refreshData();
+  return deleted;
 }

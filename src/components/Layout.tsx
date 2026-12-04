@@ -3,6 +3,7 @@ import { NavLink, Outlet, Link, useLocation, useNavigate } from "react-router-do
 import { getLastActive, markActive } from "../lib/storage";
 import { getCurrentAccount, logout } from "../lib/auth";
 import Toaster from "./Toaster";
+import ConfirmDialog from "./ConfirmDialog";
 import { BRAND } from "../lib/brand";
 import { usePageTitle } from "../lib/usePageTitle";
 import "./Layout.css";
@@ -53,6 +54,7 @@ export default function Layout({ title, links }: Props) {
   // Auto-logout after a while without activity (important on shared computers).
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const warningRef = useRef(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
   useEffect(() => {
     if (getLastActive() === null) markActive(); // a login from before this feature existed
 
@@ -128,7 +130,14 @@ export default function Layout({ title, links }: Props) {
             </NavLink>
           ))}
         </div>
-        <Link to="/" className="nav-exit" onClick={() => void logout()}>
+        <Link
+          to="/"
+          className="nav-exit"
+          onClick={(e) => {
+            e.preventDefault(); // ask first, so a stray tap does not log you out
+            setConfirmLogout(true);
+          }}
+        >
           Logout
         </Link>
       </nav>
@@ -145,6 +154,19 @@ export default function Layout({ title, links }: Props) {
         </Suspense>
       </main>
       <Toaster />
+
+      {confirmLogout && (
+        <ConfirmDialog
+          title="Log out?"
+          message="You will need to log in again to continue."
+          confirmLabel="Log out"
+          onConfirm={() => {
+            setConfirmLogout(false);
+            logoutNow();
+          }}
+          onCancel={() => setConfirmLogout(false)}
+        />
+      )}
 
       {secondsLeft !== null && (
         <div className="modal-backdrop no-print" role="alertdialog" aria-modal="true" aria-labelledby="idle-title">

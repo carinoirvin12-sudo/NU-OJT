@@ -1,3 +1,5 @@
+import { isSynced, cacheLoad, cacheSave } from "./db";
+
 export type Role = "admin" | "student";
 export type Session = { accountId: string };
 
@@ -42,6 +44,7 @@ export type WeeklyReport = {
 };
 
 export function load<T>(key: string, fallback: T): T {
+  if (isSynced(key)) return cacheLoad(key, fallback); // lives in Supabase
   try {
     const raw = localStorage.getItem(key);
     return raw ? (JSON.parse(raw) as T) : fallback;
@@ -51,6 +54,10 @@ export function load<T>(key: string, fallback: T): T {
 }
 
 export function save<T>(key: string, value: T) {
+  if (isSynced(key)) {
+    cacheSave(key, value); // lives in Supabase
+    return;
+  }
   localStorage.setItem(key, JSON.stringify(value));
 }
 
