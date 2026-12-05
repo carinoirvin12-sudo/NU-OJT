@@ -1,9 +1,9 @@
 # OJT Tracker (SIRMARK)
 
 A web app for managing student On-the-Job Training (OJT): DTR hours, weekly
-reports, internship application forms with a 2x2 photo, MOU status, and
-milestone evaluations. Admins manage students in bulk; each student signs in
-with a username and sees only their own records.
+reports, internship application forms with a 2x2 photo, one shared MOU per
+company, and milestone evaluations. Admins manage students in bulk; each
+student signs in with a username and sees only their own records.
 
 - **Frontend:** React 19 + TypeScript + Vite (React Router)
 - **Backend:** Supabase (Postgres, Auth, Storage, Edge Functions)
@@ -44,10 +44,13 @@ SQL lives in `supabase/migrations/`:
 - `001_initial_schema.sql` — tables, RLS policies, private `application-photos` bucket
 - `002_harden_table_privileges.sql` — removes unused table privileges from `authenticated`/`anon`
 - `003_application_size_limit.sql` — maximum size for one application form
+- `004_company_mou.sql` — one MOU record per company (contact details + shared status)
+- `005_drop_legacy_student_mou.sql` — removes the old per-student MOU table
 
 Apply migrations with the Supabase CLI or the dashboard SQL editor. RLS is the
-source of truth for permissions: students can only read their own rows, and
-only admins can write DTR records, reports, evaluations, and MOU status.
+source of truth for permissions: students can only read their own rows (and
+their own company's MOU), and only admins can write DTR records, reports,
+evaluations, company details, and MOU status.
 
 ## Edge Functions
 
