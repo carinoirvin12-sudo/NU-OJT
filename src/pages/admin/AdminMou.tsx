@@ -1,11 +1,21 @@
 import { useState } from "react";
+import { flushSync } from "react-dom";
 import { load, save, formatDate } from "../../lib/storage";
 import type { Student } from "../../lib/storage";
 import { useSection } from "../../lib/useSection";
 import { toast } from "../../lib/toast";
-import { MOU_KEY, MOU_STATUSES, DEFAULT_MOU, loadMou, mouOf, mouChip, todayISO } from "../../lib/mou";
+import {
+  MOU_KEY,
+  MOU_STATUSES,
+  companyKey,
+  loadMou,
+  mouRecord,
+  mouChip,
+  todayISO,
+} from "../../lib/mou";
 import type { MouRecord, MouStatus } from "../../lib/mou";
 import EmptyState from "../../components/EmptyState";
+import PrintHeader from "../../components/PrintHeader";
 import "../mou.css";
 
 const ALL = "All";
@@ -15,11 +25,29 @@ const NO_COMPANY = "No company";
 /** One company and the students who are interns there. */
 type Group = { key: string; name: string; all: Student[]; shown: Student[] };
 
+/** The company details the admin can edit. */
+type ContactFields = {
+  address: string;
+  contactPerson: string;
+  contactNumber: string;
+  email: string;
+};
+
+const fieldsOf = (r: MouRecord): ContactFields => ({
+  address: r.address,
+  contactPerson: r.contactPerson,
+  contactNumber: r.contactNumber,
+  email: r.email,
+});
+
+const safeId = (key: string) => key.replace(/[^a-z0-9]+/g, "-") || "no-company";
+
 export default function AdminMou() {
   const students = load<Student[]>("ojt_students", []);
   const [mou, setMou] = useState<MouRecord[]>(() => loadMou());
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState<string[]>([]); // companies that are expanded
+  const [printKey, setPrintKey] = useState<string | null>(null);
 
   const sectionOf = (st: Student) => st.section?.trim() || NO_SECTION;
   const sections = [...new Set(students.map(sectionOf))].sort((a, b) =>
@@ -32,28 +60,50 @@ export default function AdminMou() {
     setMou(next);
   }
 
-  function setStatus(st: Student, status: MouStatus) {
-    const rest = mou.filter((m) => m.studentId !== st.id);
-    // "For signature" is where everyone starts, so choosing it clears the record.
-    persist(status === DEFAULT_MOU ? rest : [...rest, { studentId: st.id, status, updatedOn: todayISO() }]);
-    toast(`${st.name}: ${status}.`);
+  /** Creates or updates the one record for a company. Returns the list before the change (for Undo). */
+  function writeCompany(key: string, patch: Partial<MouRecord>) {
+    const before = mou;
+    const previous = mouRecord(mou, key);
+    const next: MouRecord = {
+      ...previous,
+      updatedOn: previous.updatedOn || todayISO(),
+      ...patch,
+      companyKey: key,
+    };
+    persist([...mou.filter((m) => m.companyKey !== key), next]);
+    return before;
   }
 
-  /** Sets every intern of a company at once (the MOU is really with the company). Can be undone. */
-  function setMany(list: Student[], status: MouStatus, company: string) {
-    const before = mou;
-    const ids = new Set(list.map((s) => s.id));
-    const rest = mou.filter((m) => !ids.has(m.studentId));
-    const today = todayISO();
-    persist(
-      status === DEFAULT_MOU
-        ? rest
-        : [...rest, ...list.map((s) => ({ studentId: s.id, status, updatedOn: today }))]
-    );
-    toast(`${company}: ${list.length} intern${list.length === 1 ? "" : "s"} set to ${status}.`, "success", {
+  function saveDetails(g: Group, fields: ContactFields) {
+    const before = writeCompany(g.key, fields);
+    toast(`${g.name}: company details saved.`, "success", {
       label: "Undo",
       run: () => persist(before),
     });
+  }
+
+  function setStatus(g: Group, status: MouStatus, fields: ContactFields) {
+    const previous = mouRecord(mou, g.key);
+    const before = writeCompany(g.key, {
+      ...fields,
+      status,
+      // Moving to a different step starts a new date; saving the same step keeps it.
+      updatedOn: previous.status === status && previous.updatedOn ? previous.updatedOn : todayISO(),
+    });
+    toast(`${g.name}: ${status}.`, "success", {
+      label: "Undo",
+      run: () => persist(before),
+    });
+  }
+
+  /**
+   * Prints one consolidated MOU for the company. flushSync makes sure the print layout
+   * is already on the page before the browser opens the print dialog.
+   */
+  function printCompany(g: Group) {
+    flushSync(() => setPrintKey(g.key));
+    window.print();
+    setPrintKey(null);
   }
 
   if (students.length === 0) {
@@ -73,8 +123,9 @@ export default function AdminMou() {
   // Group the interns by company (ignoring capital letters and extra spaces).
   const byCompany = new Map<string, Group>();
   for (const st of inView) {
+    // A blank company is the "No company" bucket, with the same empty key the student page uses.
+    const key = companyKey(st.company);
     const name = st.company?.trim() || NO_COMPANY;
-    const key = name.toLowerCase();
     const g = byCompany.get(key) ?? { key, name, all: [], shown: [] };
     g.all.push(st);
     byCompany.set(key, g);
@@ -95,205 +146,379 @@ export default function AdminMou() {
       a.name === NO_COMPANY ? 1 : b.name === NO_COMPANY ? -1 : a.name.localeCompare(b.name)
     );
 
-  const statusOf = (st: Student) => mouOf(mou, st.id).status;
-  const count = (s: MouStatus) => inView.filter((st) => statusOf(st) === s).length;
+  const statusOf = (key: string) => mouRecord(mou, key).status;
+  const count = (s: MouStatus) => groups.filter((g) => statusOf(g.key) === s).length;
   const isOpen = (key: string) => Boolean(q) || open.includes(key);
   const toggle = (key: string) =>
     setOpen(open.includes(key) ? open.filter((k) => k !== key) : [...open, key]);
   const allOpen = groups.length > 0 && groups.every((g) => open.includes(g.key));
 
-  /**
-   * Three circles, one per status. The solid one is where the student is now; the steps before it
-   * show a lighter green tick, so you can see they are already done before the next step.
-   */
-  const circles = (st: Student, where: "table" | "card") =>
-    MOU_STATUSES.map((s, i) => {
-      const current = MOU_STATUSES.indexOf(statusOf(st));
-      const on = i === current;
-      const done = i < current;
-      const radio = (
-        <label className={`mou-circle${on ? ` is-on mou-on-${i}` : done ? " is-done" : ""}${where === "card" ? " with-text" : ""}`}>
-          <input
-            type="radio"
-            name={`mou-${where}-${st.id}`}
-            checked={on}
-            onChange={() => setStatus(st, s)}
-            aria-label={`${st.name}: ${s}${done ? " (done)" : ""}`}
-          />
-          <span className="mou-dot" aria-hidden="true">
-            {on || done ? "✓" : ""}
-          </span>
-          {where === "card" && <span>{s}</span>}
-        </label>
-      );
-      return where === "table" ? (
-        <td className="mou-cell" key={s}>
-          {radio}
-        </td>
-      ) : (
-        <div key={s}>{radio}</div>
-      );
-    });
+  const printGroup = printKey ? groups.find((g) => g.key === printKey) : undefined;
+  const printStudents = printGroup
+    ? students
+        .filter((st) => companyKey(st.company) === printGroup.key)
+        .sort((a, b) => (a.order ?? 1e9) - (b.order ?? 1e9) || a.name.localeCompare(b.name))
+    : [];
 
   return (
-    <div className="card grid-card">
-      <h1>MOU</h1>
-      <p className="muted">
-        Companies and the students who are interns there. Open a company to set where each intern's MOU
-        stands. They can see their status in their own account.
-      </p>
+    <>
+      <div className={printKey ? "card grid-card no-print" : "card grid-card"}>
+        <h1>MOU</h1>
+        <p className="muted">
+          One MOU per company, shared by every intern there. Open a company to update its address and
+          contact details, set the signature/notarization status, and print the consolidated MOU.
+        </p>
 
-      <div className="pager section-tabs">
-        {[ALL, ...sections].map((sec) => (
-          <button
-            key={sec}
-            className={sec === view ? "active" : ""}
-            onClick={() => {
-              setViewPick(sec);
-              setSearch("");
-            }}
-          >
-            {sec} ({sec === ALL ? students.length : students.filter((st) => sectionOf(st) === sec).length})
-          </button>
-        ))}
-      </div>
+        <div className="pager section-tabs">
+          {[ALL, ...sections].map((sec) => (
+            <button
+              key={sec}
+              className={sec === view ? "active" : ""}
+              onClick={() => {
+                setViewPick(sec);
+                setSearch("");
+              }}
+            >
+              {sec} ({sec === ALL ? students.length : students.filter((st) => sectionOf(st) === sec).length})
+            </button>
+          ))}
+        </div>
 
-      <div className="head-actions">
-        <input
-          className="input"
-          type="search"
-          aria-label="Search companies or students"
-          placeholder="Search company, name, or student no..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        {!q && groups.length > 1 && (
-          <button
-            className="btn-secondary"
-            onClick={() => setOpen(allOpen ? [] : groups.map((g) => g.key))}
-          >
-            {allOpen ? "Collapse all" : "Expand all"}
-          </button>
+        <div className="head-actions">
+          <input
+            className="input"
+            type="search"
+            aria-label="Search companies or students"
+            placeholder="Search company, name, or student no..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          {!q && groups.length > 1 && (
+            <button
+              className="btn-secondary"
+              onClick={() => setOpen(allOpen ? [] : groups.map((g) => g.key))}
+            >
+              {allOpen ? "Collapse all" : "Expand all"}
+            </button>
+          )}
+        </div>
+
+        <p className="muted">
+          {byCompany.size} {byCompany.size === 1 ? "company" : "companies"} &middot; {inView.length} interns
+          &middot; {count("Notarized")} notarized &middot; {count("Signed and printed")} signed and printed
+          &middot; {count("For signature")} for signature
+        </p>
+
+        {groups.length === 0 ? (
+          <p className="muted">No companies or students match your search.</p>
+        ) : (
+          <ul className="mou-companies">
+            {groups.map((g) => {
+              const record = mouRecord(mou, g.key);
+              return (
+                <CompanyCard
+                  // A saved change (save, status, undo) remounts the card, so its form
+                  // always starts from what the server now has.
+                  key={JSON.stringify(record)}
+                  group={g}
+                  record={record}
+                  expanded={isOpen(g.key)}
+                  showSection={view === ALL}
+                  onToggle={() => toggle(g.key)}
+                  onSave={(fields) => saveDetails(g, fields)}
+                  onStatus={(status, fields) => setStatus(g, status, fields)}
+                  onPrint={() => printCompany(g)}
+                />
+              );
+            })}
+          </ul>
         )}
       </div>
 
-      <p className="muted">
-        {byCompany.size} {byCompany.size === 1 ? "company" : "companies"} &middot; {inView.length} interns
-        &middot; {count("Notarized")} notarized &middot; {count("Signed and printed")} signed and printed
-        &middot; {count("For signature")} for signature
+      {printKey && printGroup && (
+        <CompanyMouPrint
+          group={printGroup}
+          record={mouRecord(mou, printKey)}
+          students={printStudents}
+        />
+      )}
+    </>
+  );
+}
+
+function CompanyCard({
+  group,
+  record,
+  expanded,
+  showSection,
+  onToggle,
+  onSave,
+  onStatus,
+  onPrint,
+}: {
+  group: Group;
+  record: MouRecord;
+  expanded: boolean;
+  showSection: boolean;
+  onToggle: () => void;
+  onSave: (fields: ContactFields) => void;
+  onStatus: (status: MouStatus, fields: ContactFields) => void;
+  onPrint: () => void;
+}) {
+  const [fields, setFields] = useState<ContactFields>(() => fieldsOf(record));
+  const [dirty, setDirty] = useState(false);
+  const bodyId = `mou-co-${safeId(group.key)}`;
+  const radioName = `mou-company-${safeId(group.key)}`;
+  const current = MOU_STATUSES.indexOf(record.status);
+
+  function change(name: keyof ContactFields, value: string) {
+    setFields((f) => ({ ...f, [name]: value }));
+    setDirty(true);
+  }
+
+  function save() {
+    onSave(fields);
+    setDirty(false);
+  }
+
+  function choose(status: MouStatus) {
+    onStatus(status, fields);
+    setDirty(false);
+  }
+
+  return (
+    <li className="mou-co">
+      <button
+        type="button"
+        className="mou-co-head"
+        aria-expanded={expanded}
+        aria-controls={bodyId}
+        onClick={onToggle}
+      >
+        <span className="mou-co-caret" aria-hidden="true">
+          {expanded ? "▾" : "▸"}
+        </span>
+        <span className="mou-co-name">{group.name}</span>
+        <span className="mou-co-count">
+          {group.all.length} intern{group.all.length === 1 ? "" : "s"}
+        </span>
+        <span className="mou-co-chips">
+          <span className={mouChip(record.status)}>{record.status}</span>
+        </span>
+      </button>
+
+      {expanded && (
+        <div className="mou-co-body" id={bodyId}>
+          <div className="mou-co-grid">
+            <section className="mou-panel">
+              <div className="mou-panel-head">
+                <h3>Company details</h3>
+                <button type="button" className="btn-secondary" onClick={save} disabled={!dirty}>
+                  Save details
+                </button>
+              </div>
+              <div className="mou-fields">
+                <label className="mou-field">
+                  <span>Company name</span>
+                  <input className="input" value={group.name} readOnly />
+                </label>
+                <label className="mou-field">
+                  <span>Address</span>
+                  <textarea
+                    className="input"
+                    rows={2}
+                    value={fields.address}
+                    onChange={(e) => change("address", e.target.value)}
+                    placeholder="Street, city, province"
+                  />
+                </label>
+                <label className="mou-field">
+                  <span>Contact person</span>
+                  <input
+                    className="input"
+                    value={fields.contactPerson}
+                    onChange={(e) => change("contactPerson", e.target.value)}
+                    placeholder="Full name"
+                  />
+                </label>
+                <label className="mou-field">
+                  <span>Contact number</span>
+                  <input
+                    className="input"
+                    type="tel"
+                    value={fields.contactNumber}
+                    onChange={(e) => change("contactNumber", e.target.value)}
+                    placeholder="Phone number"
+                  />
+                </label>
+                <label className="mou-field">
+                  <span>Email</span>
+                  <input
+                    className="input"
+                    type="email"
+                    value={fields.email}
+                    onChange={(e) => change("email", e.target.value)}
+                    placeholder="company@example.com"
+                  />
+                </label>
+              </div>
+            </section>
+
+            <section className="mou-panel">
+              <div className="mou-panel-head">
+                <h3>MOU status</h3>
+                <span className={mouChip(record.status)}>{record.status}</span>
+              </div>
+              <div className="mou-circles">
+                {MOU_STATUSES.map((s, i) => {
+                  const on = i === current;
+                  const done = i < current;
+                  return (
+                    <label
+                      key={s}
+                      className={`mou-circle with-text${on ? ` is-on mou-on-${i}` : done ? " is-done" : ""}`}
+                    >
+                      <input
+                        type="radio"
+                        name={radioName}
+                        checked={on}
+                        onChange={() => choose(s)}
+                        aria-label={s}
+                      />
+                      <span className="mou-dot" aria-hidden="true">
+                        {on || done ? "✓" : ""}
+                      </span>
+                      <span>{s}</span>
+                    </label>
+                  );
+                })}
+              </div>
+              <p className="muted">
+                Last updated: {record.updatedOn ? formatDate(record.updatedOn) : "—"}
+              </p>
+              <p className="muted">Every intern at this company shares this status.</p>
+              <div className="mou-panel-actions no-print">
+                <button type="button" className="btn-secondary" onClick={onPrint}>
+                  Print MOU for this company
+                </button>
+              </div>
+            </section>
+          </div>
+
+          <h3 className="mou-interns-title">Interns ({group.all.length})</h3>
+          <div className="table-scroll">
+            <table className="records-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Student No.</th>
+                  {showSection && <th>Section</th>}
+                  <th>Company MOU</th>
+                </tr>
+              </thead>
+              <tbody>
+                {group.shown.map((st) => (
+                  <tr key={st.id}>
+                    <td>{st.name}</td>
+                    <td>{st.studentNo}</td>
+                    {showSection && <td>{sectionOfStudent(st)}</td>}
+                    <td>
+                      <span className={mouChip(record.status)}>{record.status}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <ul className="record-cards">
+            {group.shown.map((st) => (
+              <li className="record-card" key={st.id}>
+                <div className="record-card-top">
+                  <strong>{st.name}</strong>
+                  <span className={mouChip(record.status)}>{record.status}</span>
+                </div>
+                <div className="record-meta">
+                  {st.studentNo}
+                  {showSection && <> &middot; {sectionOfStudent(st)}</>}
+                </div>
+                {record.updatedOn && <div className="record-meta">Updated {formatDate(record.updatedOn)}</div>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </li>
+  );
+}
+
+const sectionOfStudent = (st: Student) => st.section?.trim() || NO_SECTION;
+
+/** The printable consolidated MOU: company details + every intern at that company. */
+function CompanyMouPrint({
+  group,
+  record,
+  students,
+}: {
+  group: Group;
+  record: MouRecord;
+  students: Student[];
+}) {
+  const details: [string, string][] = [
+    ["Company", group.name],
+    ["Address", record.address],
+    ["Contact person", record.contactPerson],
+    ["Contact number", record.contactNumber],
+    ["Email", record.email],
+    ["MOU status", record.status],
+    ["Last updated", record.updatedOn ? formatDate(record.updatedOn) : ""],
+  ].filter((row): row is [string, string] => Boolean(row[1]));
+
+  return (
+    <div className="mou-print-doc">
+      <PrintHeader title="Memorandum of Understanding" subtitle={`Consolidated company MOU | Printed ${formatDate(todayISO())}`} />
+
+      <div className="mou-print-meta">
+        {details.map(([label, value]) => (
+          <div key={label}>
+            <strong>{label}:</strong> {value}
+          </div>
+        ))}
+      </div>
+
+      <table className="mou-print-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Name</th>
+            <th>Student No.</th>
+            <th>Section</th>
+            <th>Signature</th>
+          </tr>
+        </thead>
+        <tbody>
+          {students.map((st, i) => (
+            <tr key={st.id}>
+              <td>{i + 1}</td>
+              <td>{st.name}</td>
+              <td>{st.studentNo}</td>
+              <td>{st.section?.trim() || "—"}</td>
+              <td className="mou-print-blank" />
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <p className="mou-print-note">
+        This Memorandum of Understanding covers the {students.length} intern
+        {students.length === 1 ? "" : "s"} listed above and applies to all interns assigned to{" "}
+        {group.name}.
       </p>
 
-      {groups.length === 0 ? (
-        <p className="muted">No companies or students match your search.</p>
-      ) : (
-        <ul className="mou-companies">
-          {groups.map((g) => {
-            const expanded = isOpen(g.key);
-            const bodyId = `mou-co-${g.key.replace(/[^a-z0-9]+/g, "-")}`;
-            const n = (s: MouStatus) => g.all.filter((st) => statusOf(st) === s).length;
-            return (
-              <li className="mou-co" key={g.key}>
-                <button
-                  type="button"
-                  className="mou-co-head"
-                  aria-expanded={expanded}
-                  aria-controls={bodyId}
-                  onClick={() => toggle(g.key)}
-                >
-                  <span className="mou-co-caret" aria-hidden="true">
-                    {expanded ? "▾" : "▸"}
-                  </span>
-                  <span className="mou-co-name">{g.name}</span>
-                  <span className="mou-co-count">
-                    {g.all.length} intern{g.all.length === 1 ? "" : "s"}
-                  </span>
-                  <span className="mou-co-chips">
-                    {MOU_STATUSES.map((s) =>
-                      n(s) > 0 ? (
-                        <span key={s} className={mouChip(s)}>
-                          {n(s)} {s}
-                        </span>
-                      ) : null
-                    )}
-                  </span>
-                </button>
-
-                {expanded && (
-                  <div className="mou-co-body" id={bodyId}>
-                    <div className="mou-bulk">
-                      <span className="muted">
-                        Set all {g.all.length} intern{g.all.length === 1 ? "" : "s"} to:
-                      </span>
-                      {MOU_STATUSES.map((s) => (
-                        <button
-                          key={s}
-                          className="btn-secondary"
-                          disabled={g.all.every((st) => statusOf(st) === s)}
-                          onClick={() => setMany(g.all, s, g.name)}
-                        >
-                          {s}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="table-scroll">
-                      <table className="records-table">
-                        <thead>
-                          <tr>
-                            <th>Name</th>
-                            <th>Student No.</th>
-                            {view === ALL && <th>Section</th>}
-                            {MOU_STATUSES.map((s) => (
-                              <th className="mou-cell" key={s}>
-                                {s}
-                              </th>
-                            ))}
-                            <th>Last updated</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {g.shown.map((st) => {
-                            const { updatedOn } = mouOf(mou, st.id);
-                            return (
-                              <tr key={st.id}>
-                                <td>{st.name}</td>
-                                <td>{st.studentNo}</td>
-                                {view === ALL && <td>{sectionOf(st)}</td>}
-                                {circles(st, "table")}
-                                <td>{updatedOn ? formatDate(updatedOn) : "—"}</td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    <ul className="record-cards">
-                      {g.shown.map((st) => {
-                        const { status, updatedOn } = mouOf(mou, st.id);
-                        return (
-                          <li className="record-card" key={st.id}>
-                            <div className="record-card-top">
-                              <strong>{st.name}</strong>
-                              <span className={mouChip(status)}>{status}</span>
-                            </div>
-                            <div className="record-meta">
-                              {st.studentNo}
-                              {view === ALL && <> &middot; {sectionOf(st)}</>}
-                            </div>
-                            {updatedOn && <div className="record-meta">Updated {formatDate(updatedOn)}</div>}
-                            <div className="mou-circles">{circles(st, "card")}</div>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <div className="mou-print-sign">
+        <div>Company Representative</div>
+        <div>OJT Coordinator</div>
+      </div>
     </div>
   );
 }

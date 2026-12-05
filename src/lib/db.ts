@@ -155,19 +155,28 @@ const SPECS: Record<string, Spec> = {
   }),
 
   ojt_mou: spec<MouRecord>({
-    table: "mou",
-    pk: "student_id",
-    order: "student_id",
+    table: "company_mou",
+    pk: "company_key",
+    order: "company_key",
     mode: "upsert",
-    idOf: (m) => m.studentId,
-    toRow: (m) =>
-      MOU_OK.includes(m.status)
-        ? { student_id: m.studentId, status: m.status, updated_on: m.updatedOn || today() }
-        : null,
+    idOf: (m) => m.companyKey,
+    toRow: (m) => ({
+      company_key: m.companyKey,
+      address: m.address ?? "",
+      contact_person: m.contactPerson ?? "",
+      contact_number: m.contactNumber ?? "",
+      contact_email: m.email ?? "",
+      status: MOU_OK.includes(m.status) ? m.status : "For signature",
+      updated_on: m.updatedOn || today(),
+    }),
     fromRow: (r) => ({
-      studentId: str(r.student_id),
+      companyKey: str(r.company_key),
       status: str(r.status) as MouRecord["status"],
       updatedOn: str(r.updated_on),
+      address: str(r.address),
+      contactPerson: str(r.contact_person),
+      contactNumber: str(r.contact_number),
+      email: str(r.contact_email),
     }),
   }),
 

@@ -58,6 +58,66 @@
 .mou-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
 .mou-bulk .btn-secondary { font-size: 0.85rem; }
 .mou-co-body .records-table { margin-top: 0; }
+
+/* ---------- Admin MOU: company details + one shared status ---------- */
+.mou-co-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  margin: 14px 0 4px;
+}
+.mou-panel {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: #fafbfd;
+}
+.mou-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.mou-panel-head h3,
+.mou-interns-title { margin: 0; font-size: 1rem; }
+.mou-fields { display: grid; gap: 10px; }
+.mou-field { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+.mou-field .input { font-weight: 400; }
+.mou-field textarea.input { min-height: 64px; resize: vertical; }
+.mou-field input[readonly] { background: #eef1f6; color: var(--muted); }
+.mou-panel .mou-circles { margin-top: 0; }
+.mou-panel-actions { margin-top: 12px; }
+.mou-interns-title { margin: 18px 0 8px; }
+
+@media (max-width: 820px) {
+  .mou-co-grid { grid-template-columns: 1fr; }
+}
+
+/* ---------- Printable consolidated MOU (one company, all its interns) ---------- */
+.mou-print-doc { display: none; }
+
+@page mou { size: portrait; margin: 12mm; }
+@media print {
+  .mou-print-doc { display: block; page: mou; }
+  .mou-print-meta {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 4px 18px;
+    font-size: 12px; margin: 10px 0 16px;
+  }
+  .mou-print-meta > div { padding: 2px 0 4px; border-bottom: 1px solid #999; overflow-wrap: anywhere; }
+  .mou-print-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .mou-print-table th,
+  .mou-print-table td { border: 1px solid #555; padding: 6px; text-align: left; background: none; }
+  .mou-print-table th { background: #eef1f6 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .mou-print-table tr { break-inside: avoid; }
+  .mou-print-blank { height: 26px; }
+  .mou-print-note { margin-top: 16px; font-size: 11px; line-height: 1.45; color: #333; }
+  .mou-print-sign { display: flex; gap: 40px; margin-top: 40px; font-size: 12px; }
+  .mou-print-sign > div { flex: 1; border-top: 1px solid #000; padding-top: 4px; text-align: center; }
+}
+
 @media (max-width: 640px) {
   .mou-co-head { padding: 10px 12px; }
   .mou-co-body { padding: 0 12px 12px; }
