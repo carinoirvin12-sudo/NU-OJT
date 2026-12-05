@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { load, save, formatDate } from "../../lib/storage";
 import type { Student } from "../../lib/storage";
 import { useSection } from "../../lib/useSection";
+import { useStudentFocus } from "../../lib/useStudentFocus";
 import { toast } from "../../lib/toast";
 import {
   MOU_KEY,
@@ -54,6 +55,14 @@ export default function AdminMou() {
     a === NO_SECTION ? 1 : b === NO_SECTION ? -1 : a.localeCompare(b)
   );
   const [view, setViewPick] = useSection([ALL, ...sections], ALL);
+  useStudentFocus((id) => {
+    const st = students.find((student) => student.id === id);
+    if (!st) return;
+    // Stay on a real section so the shared section choice stays valid on every page.
+    setViewPick(sectionOf(st));
+    setSearch(st.studentNo.trim() || st.name);
+    setOpen([companyKey(st.company)]);
+  });
 
   function persist(next: MouRecord[]) {
     save(MOU_KEY, next);

@@ -6,6 +6,7 @@ import type { Student, DtrRecord, WeeklyReport } from "../../lib/storage";
 import { getCurrentAccount } from "../../lib/auth";
 import { toast } from "../../lib/toast";
 import { useSection } from "../../lib/useSection";
+import { useStudentFocus } from "../../lib/useStudentFocus";
 import { parseDtrSheet, buildImportPlan, downloadXlsx, XLSX_COLORS } from "../../lib/dtrImport";
 import type { Cell, CellObject } from "write-excel-file/browser";
 import type { ImportRow } from "../../lib/dtrImport";
@@ -76,6 +77,8 @@ export default function AdminDTR() {
   };
   const [sortBy, setSortBy] = useState("excel");
   const [statusFilter, setStatusFilter] = useState("all");
+  // The student the global search jumped to, highlighted in the grid.
+  const [focusId, setFocusId] = useState<string | null>(null);
 
   // Same order as the Excel (by row), then by name for students added by hand.
   const sortedStudents = [...students].sort(
@@ -87,6 +90,15 @@ export default function AdminDTR() {
     a === NO_SECTION ? 1 : b === NO_SECTION ? -1 : a.localeCompare(b)
   );
   const [section, setSectionPick] = useSection(sections);
+  useStudentFocus((id) => {
+    const st = students.find((s) => s.id === id);
+    if (!st) return;
+    setSectionPick(sectionOf(st));
+    setSortBy("excel");
+    setStatusFilter("all");
+    setFilter(st.studentNo.trim() || st.name);
+    setFocusId(id);
+  });
   const inSection = sortedStudents.filter((s) => sectionOf(s) === section);
   const q = filter.trim().toLowerCase();
   const searched = q
@@ -793,6 +805,7 @@ export default function AdminDTR() {
               value={filter}
               onChange={(e) => {
                 setFilter(e.target.value);
+                setFocusId(null);
               }}
             />
             <input
@@ -849,6 +862,7 @@ export default function AdminDTR() {
               onClick={() => {
                 setSectionPick(sec);
                 setFilter("");
+                setFocusId(null);
                 // A new record must belong to the section you just picked.
                 if (open && !editingId) setForm((f) => ({ ...f, studentId: "" }));
               }}
@@ -940,7 +954,7 @@ export default function AdminDTR() {
                 const st = totalStatus(total, s.requiredHours);
                 const ei = evalInfo(total, evalsOf(s.id));
                 return (
-                  <tr key={s.id}>
+                  <tr key={s.id} className={s.id === focusId ? "row-focus" : undefined}>
                     <td className="col-n">{rowIdx + 1}</td>
                     <td className="col-name">
                       {s.name}

@@ -5,6 +5,7 @@ import type { Student, WeeklyReport, DtrRecord } from "../../lib/storage";
 import { getCurrentAccount } from "../../lib/auth";
 import { toast } from "../../lib/toast";
 import { useSection } from "../../lib/useSection";
+import { useStudentFocus } from "../../lib/useStudentFocus";
 import { parseTypedDate } from "../../lib/dateInput";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import { downloadXlsx, XLSX_COLORS } from "../../lib/dtrImport";
@@ -24,6 +25,8 @@ export default function AdminReports() {
   const dtr = load<DtrRecord[]>("ojt_dtr_records", []);
   const [all, setAll] = useState<WeeklyReport[]>(() => load(KEY, []));
   const [search, setSearch] = useState("");
+  // The student the global search jumped to, highlighted in the grid.
+  const [focusId, setFocusId] = useState<string | null>(null);
   const [extra, setExtraState] = useState(() => load<number>(WEEKS_KEY, 0));
   const setExtra = (n: number) => {
     setExtraState(n);
@@ -41,6 +44,13 @@ export default function AdminReports() {
     a === NO_SECTION ? 1 : b === NO_SECTION ? -1 : a.localeCompare(b)
   );
   const [section, setSectionPick] = useSection(sections);
+  useStudentFocus((id) => {
+    const st = students.find((student) => student.id === id);
+    if (!st) return;
+    setSectionPick(sectionOf(st));
+    setSearch(st.studentNo.trim() || st.name);
+    setFocusId(id);
+  });
 
   // Week columns: as many as the data needs, plus any the admin added with "+ Week".
   const dataMax = Math.max(0, ...all.map((r) => r.weekNo), ...dtr.map((r) => r.weekNo ?? 0));
@@ -286,7 +296,10 @@ export default function AdminReports() {
               type="search"
               placeholder="Search student..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setFocusId(null);
+              }}
             />
             <button
               className="btn-secondary"
@@ -325,6 +338,7 @@ export default function AdminReports() {
               onClick={() => {
                 setSectionPick(sec);
                 setSearch("");
+                setFocusId(null);
               }}
             >
               {sec} ({students.filter((st) => sectionOf(st) === sec).length})
@@ -365,7 +379,7 @@ export default function AdminReports() {
               {rows.map((st, idx) => {
                 const passed = passedBy(st.id);
                 return (
-                  <tr key={st.id}>
+                  <tr key={st.id} className={st.id === focusId ? "row-focus" : undefined}>
                     <td className="col-n">{idx + 1}</td>
                     <td className="col-name">{st.name}</td>
                     <td>{st.studentNo}</td>

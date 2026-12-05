@@ -15,6 +15,7 @@ import {
 import { parseDtrSheet, studentsFromRows } from "../../lib/dtrImport";
 import { toast } from "../../lib/toast";
 import { useSection } from "../../lib/useSection";
+import { useStudentFocus } from "../../lib/useStudentFocus";
 import type { StudentImport } from "../../lib/dtrImport";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import PasswordInput from "../../components/PasswordInput";
@@ -80,6 +81,16 @@ export default function AdminStudents() {
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState("excel");
   const [showBy, setShowBy] = useState("all");
+  useStudentFocus((id) => {
+    const st = students.find((student) => student.id === id);
+    if (!st) return;
+    setSectionPick(sectionOf(st));
+    setSortBy("excel");
+    setShowBy("all");
+    setSearch(st.studentNo.trim() || st.name);
+    startEdit(st);
+    window.scrollTo({ top: 0 });
+  });
   const q = search.trim().toLowerCase();
   // While searching, look through ALL sections; otherwise show the chosen section.
   const listed = students

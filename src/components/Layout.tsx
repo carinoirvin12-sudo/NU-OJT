@@ -4,6 +4,7 @@ import { getLastActive, markActive } from "../lib/storage";
 import { getCurrentAccount, logout } from "../lib/auth";
 import Toaster from "./Toaster";
 import ConfirmDialog from "./ConfirmDialog";
+import GlobalSearch from "./GlobalSearch";
 import { BRAND } from "../lib/brand";
 import { usePageTitle } from "../lib/usePageTitle";
 import "./Layout.css";
@@ -26,6 +27,25 @@ export default function Layout({ title, links }: Props) {
   usePageTitle(current ? `${current.label} | ${title}` : title);
   // The admin DTR grid needs more horizontal room than the other pages.
   const wide = pathname.startsWith("/admin/dtr");
+
+  // Admins can jump to any student from any page with Ctrl/Cmd + K.
+  const canSearch = title === "Admin";
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchKey =
+    typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.userAgent)
+      ? "⌘K"
+      : "Ctrl K";
+  useEffect(() => {
+    if (!canSearch) return;
+    function onFindKey(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((open) => !open);
+      }
+    }
+    window.addEventListener("keydown", onFindKey);
+    return () => window.removeEventListener("keydown", onFindKey);
+  }, [canSearch]);
 
   // Tell the CSS how tall the navbar is, so sticky section tabs sit right under it.
   const navRef = useRef<HTMLElement>(null);
@@ -121,7 +141,7 @@ export default function Layout({ title, links }: Props) {
 
   return (
     <>
-      <nav ref={navRef} className="nav no-print">
+      <nav ref={navRef} className={canSearch ? "nav nav-has-search no-print" : "nav no-print"}>
         <strong className="nav-brand">
           <span className="nav-brand-name">{BRAND.name}</span>
           <span className="nav-role">{title}</span>
@@ -133,6 +153,29 @@ export default function Layout({ title, links }: Props) {
             </NavLink>
           ))}
         </div>
+        {canSearch && (
+          <button
+            type="button"
+            className="nav-search"
+            onClick={() => setSearchOpen(true)}
+            title={`Find a student (${searchKey})`}
+            aria-label={`Find a student (${searchKey})`}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="M20 20l-3.5-3.5" />
+            </svg>
+            <span className="nav-search-label">Find student</span>
+            <kbd className="nav-search-key">{searchKey}</kbd>
+          </button>
+        )}
         <Link
           to="/"
           className="nav-exit"
@@ -157,6 +200,8 @@ export default function Layout({ title, links }: Props) {
         </Suspense>
       </main>
       <Toaster />
+
+      {canSearch && searchOpen && <GlobalSearch onClose={() => setSearchOpen(false)} />}
 
       {confirmLogout && (
         <ConfirmDialog

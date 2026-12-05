@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { load, formatDate } from "../../lib/storage";
 import type { Student } from "../../lib/storage";
 import { useSection } from "../../lib/useSection";
+import { useStudentFocus } from "../../lib/useStudentFocus";
 import { APP_KEY } from "../../lib/application";
 import type { Application, School } from "../../lib/application";
 import PrintHeader from "../../components/PrintHeader";
@@ -41,6 +42,14 @@ export default function AdminApplications() {
     a === NO_SECTION ? 1 : b === NO_SECTION ? -1 : a.localeCompare(b)
   );
   const [section, setSectionPick] = useSection(sections);
+  useStudentFocus((id) => {
+    const st = students.find((student) => student.id === id);
+    if (!st) return;
+    setSectionPick(sectionOf(st));
+    setSearch("");
+    setOpenId(id);
+    window.scrollTo({ top: 0 });
+  });
 
   const appOf = (id: string) => apps.find((a) => a.studentId === id && a.updatedAt);
 
