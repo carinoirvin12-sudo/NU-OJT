@@ -5,6 +5,7 @@ import { getCurrentAccount, logout } from "../lib/auth";
 import Toaster from "./Toaster";
 import ConfirmDialog from "./ConfirmDialog";
 import GlobalSearch from "./GlobalSearch";
+import { findStudentShortcut } from "../lib/shortcut";
 import { BRAND } from "../lib/brand";
 import { usePageTitle } from "../lib/usePageTitle";
 import "./Layout.css";
@@ -31,20 +32,19 @@ export default function Layout({ title, links }: Props) {
   // Admins can jump to any student from any page with Ctrl/Cmd + K.
   const canSearch = title === "Admin";
   const [searchOpen, setSearchOpen] = useState(false);
-  const searchKey =
-    typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.userAgent)
-      ? "⌘K"
-      : "Ctrl K";
+  const searchKey = findStudentShortcut();
   useEffect(() => {
     if (!canSearch) return;
     function onFindKey(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setSearchOpen((open) => !open);
-      }
+      const isK = e.code === "KeyK" || e.key.toLowerCase() === "k";
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || !isK) return;
+      // Ctrl/Cmd + K where the browser allows it, Ctrl/Cmd + Alt + K everywhere.
+      e.preventDefault();
+      e.stopPropagation();
+      setSearchOpen((open) => !open);
     }
-    window.addEventListener("keydown", onFindKey);
-    return () => window.removeEventListener("keydown", onFindKey);
+    window.addEventListener("keydown", onFindKey, { capture: true });
+    return () => window.removeEventListener("keydown", onFindKey, { capture: true });
   }, [canSearch]);
 
   // Tell the CSS how tall the navbar is, so sticky section tabs sit right under it.
@@ -201,7 +201,9 @@ export default function Layout({ title, links }: Props) {
       </main>
       <Toaster />
 
-      {canSearch && searchOpen && <GlobalSearch onClose={() => setSearchOpen(false)} />}
+      {canSearch && searchOpen && (
+        <GlobalSearch shortcut={searchKey} onClose={() => setSearchOpen(false)} />
+      )}
 
       {confirmLogout && (
         <ConfirmDialog

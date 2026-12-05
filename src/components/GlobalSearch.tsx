@@ -99,7 +99,13 @@ function initials(name: string) {
 }
 
 /** A small "spotlight" popup for jumping straight to one student from any admin page. */
-export default function GlobalSearch({ onClose }: { onClose: () => void }) {
+export default function GlobalSearch({
+  onClose,
+  shortcut,
+}: {
+  onClose: () => void;
+  shortcut: string;
+}) {
   const navigate = useNavigate();
   const students = useMemo(() => load<Student[]>("ojt_students", []), []);
   const usernames = useMemo(() => {
@@ -365,7 +371,7 @@ export default function GlobalSearch({ onClose }: { onClose: () => void }) {
           <span>
             <kbd className="gs-key">Esc</kbd> {step === "action" ? "back" : "close"}
           </span>
-          <span className="gs-foot-tip">Ctrl / ⌘ + K on any page</span>
+          <span className="gs-foot-tip">{shortcut} on any page</span>
         </div>
       </div>
     </div>
