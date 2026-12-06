@@ -16,6 +16,8 @@ import { parseDtrSheet, studentsFromRows } from "../../lib/dtrImport";
 import { toast } from "../../lib/toast";
 import { useSection } from "../../lib/useSection";
 import { useStudentFocus } from "../../lib/useStudentFocus";
+import { useDataRefresh } from "../../lib/useDataVersion";
+import { useDirty } from "../../lib/useDirty";
 import type { StudentImport } from "../../lib/dtrImport";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import PasswordInput from "../../components/PasswordInput";
@@ -29,6 +31,34 @@ const empty = {
 };
 const SECTIONS = ["ITE401", "ITE402", "ITE403"];
 
+type CredRow = { name: string; studentNo: string; username: string; password: string };
+const CRED_HEAD = ["Name", "Student No.", "Username", "Temporary password"];
+
+/** Tab-separated so it pastes cleanly into Excel or a chat message. */
+function credsAsText(rows: CredRow[]): string {
+  return [CRED_HEAD, ...rows.map((r) => [r.name, r.studentNo, r.username, r.password])]
+    .map((cells) => cells.join("\t"))
+    .join("\n");
+}
+
+/** Proper CSV quoting (names can contain commas). */
+function credsAsCsv(rows: CredRow[]): string {
+  const cell = (value: string) =>
+    /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+  return [CRED_HEAD, ...rows.map((r) => [r.name, r.studentNo, r.username, r.password])]
+    .map((cells) => cells.map(cell).join(","))
+    .join("\r\n");
+}
+
+function downloadText(fileName: string, text: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export default function AdminStudents() {
   const [students, setStudents] = useState<Student[]>(() => load("ojt_students", []));
   const [accounts, setAccounts] = useState(() => getAccounts());
@@ -40,6 +70,14 @@ export default function AdminStudents() {
     title: string;
     rows: { name: string; studentNo: string; username: string; password: string }[];
   } | null>(null);
+
+  // Pick up students and accounts changed elsewhere. Paused while the form has typing in it.
+  const formDirty = Object.values(form).some((v) => v.trim() !== "");
+  useDataRefresh(() => {
+    setStudents(load("ojt_students", []));
+    setAccounts(getAccounts());
+  });
+  useDirty("admin-students", formDirty);
 
   // While the credentials sheet is open, printing shows only that sheet.
   useEffect(() => {
@@ -432,8 +470,8 @@ export default function AdminStudents() {
           <h1>Student Accounts - {creds.title}</h1>
           <p className="muted">
             Log in with the username and temporary password, then choose a new password. Keep this
-            sheet private. <strong>These passwords are shown only now</strong>, so print this sheet
-            before you close it. If a student loses theirs, use Reset Password.
+            sheet private. <strong>These passwords are shown only now</strong>, so print, copy, or
+            download this sheet before you close it. If a student loses theirs, use Reset Password.
           </p>
           <table>
             <thead>
@@ -462,6 +500,36 @@ export default function AdminStudents() {
           <div className="no-print" style={{ marginTop: 12 }}>
             <button className="btn-add" onClick={() => window.print()}>
               Print
+            </button>{" "}
+            <button
+              className="btn-secondary"
+              onClick={() => {
+                const copying = navigator.clipboard?.writeText(credsAsText(creds.rows));
+                if (!copying) {
+                  toast("Could not copy. Use Download CSV instead.", "error");
+                  return;
+                }
+                copying.then(
+                  () => toast("Copied. Paste it into Excel or a message.", "success"),
+                  () => toast("Could not copy. Use Download CSV instead.", "error")
+                );
+              }}
+            >
+              Copy all
+            </button>{" "}
+            <button
+              className="btn-secondary"
+              onClick={() => {
+                const safeTitle = creds.title.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "");
+                downloadText(
+                  `student-accounts-${safeTitle || "new"}.csv`,
+                  credsAsCsv(creds.rows),
+                  "text/csv;charset=utf-8"
+                );
+                toast("CSV downloaded.", "success");
+              }}
+            >
+              Download CSV
             </button>{" "}
             <button
               className="btn-link"

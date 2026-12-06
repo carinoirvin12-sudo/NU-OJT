@@ -25,12 +25,39 @@
    overflow: visible (which is what lets the section tabs stick on phones). */
 .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 
+/* ---------- Data freshness button ---------- */
+.nav-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 8px;
+  background: transparent;
+  color: #cfd8ff;
+  font: inherit;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.nav-sync:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); color: #fff; }
+.nav-sync:disabled { cursor: default; opacity: 0.8; }
+.nav-sync svg { width: 15px; height: 15px; flex: none; }
+.nav-sync-label { white-space: nowrap; }
+.nav-sync.is-syncing svg { animation: nav-sync-spin 0.9s linear infinite; }
+.nav-sync.is-failed { color: #ffd2d2; border-color: rgba(255, 140, 140, 0.55); }
+.nav-sync.is-paused { opacity: 0.65; }
+@keyframes nav-sync-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .nav-sync.is-syncing svg { animation: none; }
+}
+
 /* ---------- Global search trigger ---------- */
 .nav-search {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  margin-left: auto;
+  margin-left: 6px;
   padding: 6px 10px;
   border: 1px solid rgba(255, 255, 255, 0.3);
   border-radius: 8px;
@@ -50,15 +77,21 @@
   color: #dbe3ff;
   font: 600 0.7rem/1.3 var(--font);
 }
-/* The exit link's auto margin pushes both controls to the right; keep them together. */
-.nav-search + .nav-exit { margin-left: 6px; }
+/* The sync button's auto margin pushes the controls to the right; keep them together. */
+.nav-search + .nav-exit,
+.nav-sync + .nav-exit { margin-left: 6px; }
 
 @media (max-width: 640px) {
-  /* Brand, search icon, Logout on the first row; page links on the second. */
-  .nav-has-search .nav-brand { flex-basis: calc(100% - 128px); }
-  .nav-search { order: 1; margin-left: 0; padding: 6px 8px; min-height: 36px; }
-  .nav-search .nav-search-label,
-  .nav-search .nav-search-key { display: none; }
-  .nav-has-search .nav-exit { order: 2; margin-left: 0; }
-  .nav-has-search .nav-links { order: 3; }
+  /* Brand, refresh icon, search icon, Logout on the first row; page links on the second. */
+  .nav-sync { order: 1; margin-left: auto; padding: 6px 8px; min-height: 36px; }
+  .nav-sync .nav-sync-label { display: none; }
+  .nav-exit { order: 2; margin-left: 0; }
+  .nav .nav-links { order: 3; }
+
+  .nav-has-search .nav-brand { flex-basis: calc(100% - 150px); }
+  .nav-has-search .nav-search { order: 2; margin-left: 0; padding: 6px 8px; min-height: 36px; }
+  .nav-has-search .nav-search .nav-search-label,
+  .nav-has-search .nav-search .nav-search-key { display: none; }
+  .nav-has-search .nav-exit { order: 3; margin-left: 0; }
+  .nav-has-search .nav-links { order: 4; }
 }

@@ -6,6 +6,8 @@ import { getCurrentAccount } from "../../lib/auth";
 import { toast } from "../../lib/toast";
 import { useSection } from "../../lib/useSection";
 import { useStudentFocus } from "../../lib/useStudentFocus";
+import { useDataRefresh } from "../../lib/useDataVersion";
+import { useDirty } from "../../lib/useDirty";
 import { parseTypedDate } from "../../lib/dateInput";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import { downloadXlsx, XLSX_COLORS } from "../../lib/dtrImport";
@@ -38,6 +40,10 @@ export default function AdminReports() {
   // Today as YYYY-MM-DD (local time) for the printed header
   const printedOn = today();
   const [clearTarget, setClearTarget] = useState<WeeklyReport | null>(null);
+
+  // Pick up reports saved elsewhere. Paused while a report is being edited.
+  useDataRefresh(() => setAll(load(KEY, [])));
+  useDirty("admin-reports", !!editing);
 
   const sectionOf = (st: Student) => st.section?.trim() || NO_SECTION;
   const sections = [...new Set(students.map(sectionOf))].sort((a, b) =>

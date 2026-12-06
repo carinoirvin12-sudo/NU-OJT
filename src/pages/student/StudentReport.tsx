@@ -1,8 +1,10 @@
 import { load, formatDate } from "../../lib/storage";
 import type { Student, WeeklyReport, DtrRecord } from "../../lib/storage";
 import { getCurrentAccount } from "../../lib/auth";
+import { useDataVersion } from "../../lib/useDataVersion";
 
 export default function StudentReport() {
+  useDataVersion(); // redraw with fresh reports after a background refresh
   const studentId = getCurrentAccount()?.studentId;
   const student = load<Student[]>("ojt_students", []).find((s) => s.id === studentId);
   const allReports = load<WeeklyReport[]>("ojt_reports", []);

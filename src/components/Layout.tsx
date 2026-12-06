@@ -1,7 +1,11 @@
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { NavLink, Outlet, Link, useLocation, useNavigate } from "react-router-dom";
 import { getLastActive, markActive } from "../lib/storage";
 import { getCurrentAccount, logout } from "../lib/auth";
+import { getLastHydratedAt, reloadData } from "../lib/db";
+import { toast } from "../lib/toast";
+import { isDirty, subscribeDirty } from "../lib/useDirty";
+import { useDataVersion } from "../lib/useDataVersion";
 import Toaster from "./Toaster";
 import ConfirmDialog from "./ConfirmDialog";
 import GlobalSearch from "./GlobalSearch";
@@ -20,6 +24,87 @@ const ACTIVITY_EVENTS = ["mousemove", "mousedown", "keydown", "touchstart", "scr
 
 type Props = { title: string; links: { to: string; label: string }[] };
 
+/** How old the downloaded data is, with a button to refresh it now. */
+function SyncButton({
+  lastSyncedAt,
+  refreshing,
+  failed,
+  paused,
+  onRefresh,
+}: {
+  lastSyncedAt: number;
+  refreshing: boolean;
+  failed: boolean;
+  paused: boolean;
+  onRefresh: () => void;
+}) {
+  // Re-read the clock every half minute so "2m ago" stays honest.
+  const [now, setNow] = useState(lastSyncedAt);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const age = Math.max(0, now - lastSyncedAt);
+  const minutes = Math.floor(age / 60_000);
+  const hours = Math.floor(minutes / 60);
+  const label =
+    age < 45_000
+      ? "Updated just now"
+      : minutes < 60
+        ? `Updated ${Math.max(1, minutes)}m ago`
+        : hours < 24
+          ? `Updated ${hours}h ago`
+          : `Updated ${new Date(lastSyncedAt).toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+            })}`;
+  const text = refreshing
+    ? "Refreshing..."
+    : failed
+      ? "Refresh failed"
+      : paused
+        ? "Unsaved changes"
+        : label;
+  const hint = refreshing
+    ? "Downloading the latest data..."
+    : failed
+      ? "Could not refresh. Click to try again."
+      : paused
+        ? "Auto-refresh is paused while you have unsaved changes."
+        : `${label}. Click to refresh.`;
+
+  return (
+    <button
+      type="button"
+      className={
+        "nav-sync" +
+        (refreshing ? " is-syncing" : "") +
+        (failed ? " is-failed" : "") +
+        (paused ? " is-paused" : "")
+      }
+      onClick={onRefresh}
+      disabled={refreshing || paused}
+      title={hint}
+      aria-label={hint}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M20 11a8 8 0 0 0-14.9-3M4 5v4h4" />
+        <path d="M4 13a8 8 0 0 0 14.9 3M20 19v-4h-4" />
+      </svg>
+      <span className="nav-sync-label">{text}</span>
+    </button>
+  );
+}
+
 export default function Layout({ title, links }: Props) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -28,6 +113,52 @@ export default function Layout({ title, links }: Props) {
   usePageTitle(current ? `${current.label} | ${title}` : title);
   // The admin DTR grid needs more horizontal room than the other pages.
   const wide = pathname.startsWith("/admin/dtr");
+
+  // ---------- staying fresh ----------
+  // Data is downloaded once at login. Quietly download it again when the tab
+  // comes back to the front, and every few minutes, so a record added on another
+  // device shows up without a page reload. Unsaved forms pause this.
+  useDataVersion(); // re-render the "Updated ..." label after each refresh
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const working = useRef(false);
+  const dirty = useSyncExternalStore(subscribeDirty, isDirty, isDirty);
+
+  const refresh = useCallback(async (manual: boolean) => {
+    if (working.current) return;
+    if (!manual && isDirty()) return;
+    working.current = true;
+    setRefreshing(true);
+    setRefreshFailed(false);
+    try {
+      await reloadData();
+    } catch {
+      setRefreshFailed(true);
+      if (manual) toast("Could not refresh. Check your internet, then try again.", "error");
+    } finally {
+      working.current = false;
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const AUTO_MS = 5 * 60_000;
+    const quietRefresh = () => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - getLastHydratedAt() < 60_000) return; // already fresh
+      void refresh(false);
+    };
+    const timer = setInterval(quietRefresh, AUTO_MS);
+    document.addEventListener("visibilitychange", quietRefresh);
+    window.addEventListener("focus", quietRefresh);
+    window.addEventListener("online", quietRefresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", quietRefresh);
+      window.removeEventListener("focus", quietRefresh);
+      window.removeEventListener("online", quietRefresh);
+    };
+  }, [refresh]);
 
   // Admins can jump to any student from any page with Ctrl/Cmd + K.
   const canSearch = title === "Admin";
@@ -153,6 +284,13 @@ export default function Layout({ title, links }: Props) {
             </NavLink>
           ))}
         </div>
+        <SyncButton
+          lastSyncedAt={getLastHydratedAt()}
+          refreshing={refreshing}
+          failed={refreshFailed}
+          paused={dirty}
+          onRefresh={() => void refresh(true)}
+        />
         {canSearch && (
           <button
             type="button"

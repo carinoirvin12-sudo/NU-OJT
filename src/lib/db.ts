@@ -230,6 +230,30 @@ let weeks = 0;
 let profiles: ProfileRow[] = [];
 let lastAdmin = false;
 
+/* ---------- refresh signal ---------- */
+
+let lastHydratedAt = 0;
+let dataVersion = 0;
+const dataListeners = new Set<() => void>();
+
+/** When the in-memory data was last downloaded from the server. */
+export const getLastHydratedAt = () => lastHydratedAt;
+
+/** Bumped after every refresh; pages use it to re-read the new data. */
+export const getDataVersion = () => dataVersion;
+
+export function subscribeDataVersion(listener: () => void) {
+  dataListeners.add(listener);
+  return () => {
+    dataListeners.delete(listener);
+  };
+}
+
+function bumpDataVersion() {
+  dataVersion += 1;
+  for (const listener of dataListeners) listener();
+}
+
 export const isSynced = (key: string) => key === WEEKS_KEY || key in SPECS;
 
 export function cacheLoad<T>(key: string, fallback: T): T {
@@ -303,6 +327,9 @@ export async function hydrate(admin: boolean): Promise<void> {
     .filter((p) => p.role === "student");
 
   await attachPhotoUrls((data.get("ojt_applications") ?? []) as Application[]);
+
+  lastHydratedAt = Date.now();
+  bumpDataVersion();
 }
 
 /* ---------- upload ---------- */

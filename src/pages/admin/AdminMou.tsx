@@ -4,6 +4,8 @@ import { load, save, formatDate } from "../../lib/storage";
 import type { Student } from "../../lib/storage";
 import { useSection } from "../../lib/useSection";
 import { useStudentFocus } from "../../lib/useStudentFocus";
+import { useDataRefresh } from "../../lib/useDataVersion";
+import { useDirty } from "../../lib/useDirty";
 import { toast } from "../../lib/toast";
 import {
   MOU_KEY,
@@ -47,6 +49,8 @@ export default function AdminMou() {
   const students = load<Student[]>("ojt_students", []);
   const [mou, setMou] = useState<MouRecord[]>(() => loadMou());
   const [search, setSearch] = useState("");
+  // Pick up MOU changes saved elsewhere. Paused while a company card has unsaved details.
+  useDataRefresh(() => setMou(loadMou()));
   const [open, setOpen] = useState<string[]>([]); // companies that are expanded
   const [printKey, setPrintKey] = useState<string | null>(null);
 
@@ -276,6 +280,7 @@ function CompanyCard({
 }) {
   const [fields, setFields] = useState<ContactFields>(() => fieldsOf(record));
   const [dirty, setDirty] = useState(false);
+  useDirty(`mou-${group.key}`, dirty);
   const bodyId = `mou-co-${safeId(group.key)}`;
   const radioName = `mou-company-${safeId(group.key)}`;
   const current = MOU_STATUSES.indexOf(record.status);

@@ -6,6 +6,8 @@ import { getCurrentAccount } from "../../lib/auth";
 import { supabase } from "../../lib/supabase";
 import { toast } from "../../lib/toast";
 import { parseTypedDate } from "../../lib/dateInput";
+import { useDataRefresh } from "../../lib/useDataVersion";
+import { useDirty } from "../../lib/useDirty";
 import PrintHeader from "../../components/PrintHeader";
 import PrintableForm from "../../components/PrintableForm";
 import ConfirmDialog from "../../components/ConfirmDialog";
@@ -189,6 +191,16 @@ export default function StudentApplication() {
   const [badDates, setBadDates] = useState<Record<string, boolean>>({});
   const flagDate = (name: string) => (bad: boolean) =>
     setBadDates((b) => (b[name] === bad ? b : { ...b, [name]: bad }));
+
+  // Pick up a form saved on another device. Paused while this one has unsaved typing.
+  useDirty("student-application", dirty);
+  useDataRefresh(() => {
+    if (dirty) return;
+    setForm(loadSaved());
+    setBadDates({});
+    setRemovedPhoto("");
+    setResetKey((k) => k + 1);
+  });
 
   // Warn before closing the tab with unsaved changes.
   useEffect(() => {

@@ -4,6 +4,7 @@ import { load, formatDate } from "../../lib/storage";
 import type { Student } from "../../lib/storage";
 import { useSection } from "../../lib/useSection";
 import { useStudentFocus } from "../../lib/useStudentFocus";
+import { useDataVersion } from "../../lib/useDataVersion";
 import { APP_KEY } from "../../lib/application";
 import type { Application, School } from "../../lib/application";
 import PrintHeader from "../../components/PrintHeader";
@@ -32,6 +33,7 @@ const stamp = (iso: string) =>
   });
 
 export default function AdminApplications() {
+  useDataVersion(); // redraw with fresh applications after a background refresh
   const students = load<Student[]>("ojt_students", []);
   const apps = load<Application[]>(APP_KEY, []);
   const [search, setSearch] = useState("");

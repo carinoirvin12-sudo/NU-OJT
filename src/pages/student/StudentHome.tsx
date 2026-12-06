@@ -7,6 +7,7 @@ import type { Evaluation } from "../../lib/evaluation";
 import { APP_KEY } from "../../lib/application";
 import type { Application } from "../../lib/application";
 import { loadMou, mouOf, mouChip } from "../../lib/mou";
+import { useDataVersion } from "../../lib/useDataVersion";
 import EmptyState from "../../components/EmptyState";
 import "./StudentHome.css";
 
@@ -21,6 +22,7 @@ function firstName(full?: string) {
 }
 
 export default function StudentHome() {
+  useDataVersion(); // redraw with fresh hours after a background refresh
   const studentId = getCurrentAccount()?.studentId;
   const student = load<Student[]>("ojt_students", []).find((s) => s.id === studentId);
 

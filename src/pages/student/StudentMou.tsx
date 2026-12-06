@@ -2,6 +2,7 @@ import { load, formatDate } from "../../lib/storage";
 import type { Student } from "../../lib/storage";
 import { getCurrentAccount } from "../../lib/auth";
 import { MOU_STATUSES, loadMou, mouOf } from "../../lib/mou";
+import { useDataVersion } from "../../lib/useDataVersion";
 import "../mou.css";
 
 const NOTE: Record<string, string> = {
@@ -11,6 +12,7 @@ const NOTE: Record<string, string> = {
 };
 
 export default function StudentMou() {
+  useDataVersion(); // redraw with fresh company status after a background refresh
   const studentId = getCurrentAccount()?.studentId;
   const student = load<Student[]>("ojt_students", []).find((s) => s.id === studentId);
   const { status, updatedOn } = mouOf(loadMou(), studentId);

@@ -3,11 +3,13 @@ import type { Student, DtrRecord } from "../../lib/storage";
 import { getCurrentAccount } from "../../lib/auth";
 import { EVAL_KEY, crossingWeek, evalDate } from "../../lib/evaluation";
 import type { Evaluation } from "../../lib/evaluation";
+import { useDataVersion } from "../../lib/useDataVersion";
 import EmptyState from "../../components/EmptyState";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export default function StudentDTR() {
+  useDataVersion(); // redraw with fresh hours after a background refresh
   const studentId = getCurrentAccount()?.studentId;
   const student = load<Student[]>("ojt_students", []).find((s) => s.id === studentId);
   const records = load<DtrRecord[]>("ojt_dtr_records", [])

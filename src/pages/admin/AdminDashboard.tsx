@@ -3,6 +3,7 @@ import { load, formatDate, formatPeriod } from "../../lib/storage";
 import type { Student, DtrRecord } from "../../lib/storage";
 import { attentionOf, STALE_DAYS } from "../../lib/status";
 import { useSection } from "../../lib/useSection";
+import { useDataVersion } from "../../lib/useDataVersion";
 import { EVAL_KEY, evalInfo, evalLabel } from "../../lib/evaluation";
 import type { Evaluation } from "../../lib/evaluation";
 import EmptyState from "../../components/EmptyState";
@@ -14,6 +15,7 @@ const NO_SECTION = "No section";
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export default function AdminDashboard() {
+  useDataVersion(); // redraw with fresh numbers after a background refresh
   const students = load<Student[]>("ojt_students", []);
   const records = load<DtrRecord[]>("ojt_dtr_records", []);
   const evaluations = load<Evaluation[]>(EVAL_KEY, []);
@@ -64,7 +66,10 @@ export default function AdminDashboard() {
   const stale = rows.filter((r) => r.attention.kind === "stale");
   const attentionCount = noRecord.length + stale.length;
 
-  const nameOf = (id: string) => students.find((s) => s.id === id)?.name ?? "Unknown";
+  const studentOf = (id: string) => students.find((s) => s.id === id);
+  const nameOf = (id: string) => studentOf(id)?.name ?? "Unknown";
+  // Every student name (and "Open DTR") jumps straight to that row in the DTR grid.
+  const dtrLink = (id: string) => ({ to: "/admin/dtr", state: { focusStudent: id } });
   const ids = new Set(scoped.map((s) => s.id));
   const scopedRecords = records.filter((r) => ids.has(r.studentId));
   const recent = [...scopedRecords]
@@ -166,9 +171,7 @@ export default function AdminDashboard() {
                       </span>
                     </td>
                     <td>
-                      <Link to="/admin/dtr" onClick={() => setPick(sectionOf(s))}>
-                        Open DTR
-                      </Link>
+                      <Link {...dtrLink(s.id)}>Open DTR</Link>
                     </td>
                   </tr>
                 ))}
@@ -196,7 +199,8 @@ export default function AdminDashboard() {
                 <ul>
                   {noRecord.map(({ s }) => (
                     <li key={s.id}>
-                      {s.name} <span className="muted">({sectionOf(s)})</span>
+                      <Link {...dtrLink(s.id)}>{s.name}</Link>{" "}
+                      <span className="muted">({sectionOf(s)})</span>
                     </li>
                   ))}
                 </ul>
@@ -210,7 +214,8 @@ export default function AdminDashboard() {
                 <ul>
                   {stale.map(({ s, attention }) => (
                     <li key={s.id}>
-                      {s.name} <span className="muted">({sectionOf(s)})</span>
+                      <Link {...dtrLink(s.id)}>{s.name}</Link>{" "}
+                      <span className="muted">({sectionOf(s)})</span>
                       {attention.kind === "stale" && (
                         <span className="muted"> - last record {attention.days} days ago</span>
                       )}
@@ -240,7 +245,8 @@ export default function AdminDashboard() {
               {lowest.map(({ s, total, pct }) => (
                 <tr key={s.id}>
                   <td>
-                    {s.name} <span className="muted">({s.studentNo})</span>
+                    <Link {...dtrLink(s.id)}>{s.name}</Link>{" "}
+                    <span className="muted">({s.studentNo})</span>
                   </td>
                   <td>
                     {round2(total)} / {s.requiredHours} hrs
@@ -279,7 +285,13 @@ export default function AdminDashboard() {
             <tbody>
               {recent.map((r) => (
                 <tr key={r.id}>
-                  <td>{nameOf(r.studentId)}</td>
+                  <td>
+                    {studentOf(r.studentId) ? (
+                      <Link {...dtrLink(r.studentId)}>{nameOf(r.studentId)}</Link>
+                    ) : (
+                      nameOf(r.studentId)
+                    )}
+                  </td>
                   <td>
                     {r.periodStart
                       ? formatPeriod(r.periodStart, r.periodEnd)

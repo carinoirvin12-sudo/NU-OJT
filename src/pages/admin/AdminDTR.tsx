@@ -7,6 +7,8 @@ import { getCurrentAccount } from "../../lib/auth";
 import { toast } from "../../lib/toast";
 import { useSection } from "../../lib/useSection";
 import { useStudentFocus } from "../../lib/useStudentFocus";
+import { useDataRefresh } from "../../lib/useDataVersion";
+import { useDirty } from "../../lib/useDirty";
 import { parseDtrSheet, buildImportPlan, downloadXlsx, XLSX_COLORS } from "../../lib/dtrImport";
 import type { Cell, CellObject } from "write-excel-file/browser";
 import type { ImportRow } from "../../lib/dtrImport";
@@ -79,6 +81,13 @@ export default function AdminDTR() {
   const [statusFilter, setStatusFilter] = useState("all");
   // The student the global search jumped to, highlighted in the grid.
   const [focusId, setFocusId] = useState<string | null>(null);
+
+  // Pick up records entered elsewhere. Paused while a form or grid cell is open.
+  useDataRefresh(() => {
+    setRecords(load(KEY, []));
+    setEvals(load(EVAL_KEY, []));
+  });
+  useDirty("admin-dtr", open || !!cellEdit);
 
   // Same order as the Excel (by row), then by name for students added by hand.
   const sortedStudents = [...students].sort(
