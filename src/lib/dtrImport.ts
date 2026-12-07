@@ -58,7 +58,7 @@ export function parseDtrSheet(sheet: string, data: unknown[][]): ParsedSheet | n
     const studentNo = text(row[noCol]);
     if (!studentNo) continue;
     rows.push({
-      sheet,
+      sheet: sectionName(sheet),
       rowNo: r + 1,
       studentNo,
       name: nameCol >= 0 ? text(row[nameCol]) : "",
@@ -180,16 +180,74 @@ export function buildImportPlan(
   return plan;
 }
 
-export type StudentImport = { studentNo: string; name: string; sheet: string; rowNo: number };
+export type StudentImport = {
+  studentNo: string;
+  name: string;
+  sheet: string;
+  rowNo: number;
+  company?: string;
+};
+
+/** "401" in a sheet tab means the ITE401 section. Anything else is kept as written. */
+const sectionName = (sheet: string) => {
+  const name = sheet.trim();
+  return /^\d{3}$/.test(name) ? `ITE${name}` : name;
+};
 
 /** Unique students (by Student Number) found in the parsed rows. */
 export function studentsFromRows(rows: ImportRow[]): StudentImport[] {
   const seen = new Map<string, StudentImport>();
   for (const r of rows) {
     const key = r.studentNo.toLowerCase();
-    if (!seen.has(key)) seen.set(key, { studentNo: r.studentNo, name: r.name, sheet: r.sheet, rowNo: r.rowNo });
+    if (!seen.has(key)) {
+      seen.set(key, { studentNo: r.studentNo, name: r.name, sheet: sectionName(r.sheet), rowNo: r.rowNo });
+    }
   }
   return [...seen.values()];
+}
+
+/** Removes the same student number appearing on more than one sheet. */
+export function uniqueStudents(list: StudentImport[]): StudentImport[] {
+  const seen = new Map<string, StudentImport>();
+  for (const s of list) {
+    const key = s.studentNo.trim().toLowerCase();
+    if (!seen.has(key)) seen.set(key, s);
+  }
+  return [...seen.values()];
+}
+
+/**
+ * Reads a plain roster sheet shaped like:
+ *   No. | Student Number | Student Name | Company Name | ...
+ * Used by "Import Students from Excel" for files that are not DTR-hours sheets.
+ * Returns an empty list when the sheet has no Student Number header.
+ */
+export function parseRosterSheet(sheet: string, data: unknown[][]): StudentImport[] {
+  const headerIdx = data.findIndex((r) =>
+    r.some((c) => /student\s*(number|no)/i.test(text(c)))
+  );
+  if (headerIdx < 0) return [];
+  const header = data[headerIdx];
+  const noCol = header.findIndex((c) => /student\s*(number|no)/i.test(text(c)));
+  const nameCol = header.findIndex((c) => /student\s*name|^full\s*name$|^name$/i.test(text(c)));
+  const companyCol = header.findIndex((c) => /company\s*name|^company$/i.test(text(c)));
+  const sectionCol = header.findIndex((c) => /^section$|year\s*(and|&)?\s*section/i.test(text(c)));
+
+  const rows: StudentImport[] = [];
+  for (let r = headerIdx + 1; r < data.length; r++) {
+    const row = data[r];
+    const studentNo = text(row[noCol]);
+    if (!studentNo) continue;
+    const section = sectionCol >= 0 ? text(row[sectionCol]) : "";
+    rows.push({
+      studentNo,
+      name: nameCol >= 0 ? text(row[nameCol]) : "",
+      sheet: section || sectionName(sheet),
+      rowNo: r + 1,
+      company: companyCol >= 0 ? text(row[companyCol]) : "",
+    });
+  }
+  return rows;
 }
 
 /** Cell colours used in the exported sheets. They match the colours in the grids on screen. */

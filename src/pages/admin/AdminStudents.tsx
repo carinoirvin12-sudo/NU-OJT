@@ -12,7 +12,12 @@ import {
   getAccounts,
   getCurrentAccount,
 } from "../../lib/auth";
-import { parseDtrSheet, studentsFromRows } from "../../lib/dtrImport";
+import {
+  parseDtrSheet,
+  parseRosterSheet,
+  studentsFromRows,
+  uniqueStudents,
+} from "../../lib/dtrImport";
 import { toast } from "../../lib/toast";
 import { useSection } from "../../lib/useSection";
 import { useStudentFocus } from "../../lib/useStudentFocus";
@@ -184,15 +189,21 @@ export default function AdminStudents() {
     setReading(true);
     try {
       const sheets = await readXlsxFile(file);
-      const rows = sheets.flatMap(
-        (sh) => parseDtrSheet(sh.sheet, sh.data as unknown[][])?.rows ?? []
-      );
-      if (rows.length === 0) {
+      // A DTR sheet has "DTR Hours" columns; a plain roster only has student details.
+      // Both are accepted, so the same file works for students and for hours.
+      const found = sheets.flatMap((sh) => {
+        const dtr = parseDtrSheet(sh.sheet, sh.data as unknown[][]);
+        return dtr && dtr.rows.length > 0
+          ? studentsFromRows(dtr.rows)
+          : parseRosterSheet(sh.sheet, sh.data as unknown[][]);
+      });
+      const list = uniqueStudents(found);
+      if (list.length === 0) {
         setImp(null);
-        setImpErr('No student list found. The sheet needs "Student Number" and "DTR Hours" headers.');
+        setImpErr('No student list found. A sheet needs a "Student Number" header and a "Student Name" column.');
         return;
       }
-      setImp({ fileName: file.name, list: studentsFromRows(rows) });
+      setImp({ fileName: file.name, list });
     } catch {
       setImp(null);
       setImpErr("Could not read that file. Please use an .xlsx file.");
@@ -215,7 +226,12 @@ export default function AdminStudents() {
       const cur = load<Student[]>("ojt_students", []).map((s) => {
         const x = byNo.get(s.studentNo.trim().toLowerCase());
         if (!x) return s;
-        return { ...s, section: x.sheet, order: x.rowNo };
+        return {
+          ...s,
+          section: x.sheet,
+          order: x.rowNo,
+          company: s.company || x.company || "",
+        };
       });
       save("ojt_students", cur);
     }
@@ -223,7 +239,7 @@ export default function AdminStudents() {
       impNew.map((x) => ({
         name: x.name,
         studentNo: x.studentNo,
-        company: "",
+        company: x.company ?? "",
         requiredHours: hours,
         section: x.sheet,
         order: x.rowNo,
@@ -556,8 +572,9 @@ export default function AdminStudents() {
         {!imp && (
           <>
             <p>
-              Creates all accounts at once from the DTR Excel (name and student number). Students
-              already in the system are skipped.
+              Creates all accounts at once from an .xlsx file. It reads each sheet&apos;s Student
+              Number and Student Name, plus Company Name when present; DTR-hours sheets work too.
+              Students already in the system are skipped.
             </p>
             <button
               className="btn-add"
@@ -598,8 +615,8 @@ export default function AdminStudents() {
                   Username = student number without the dash (example:{" "}
                   <strong>{usernameFromStudentNo(impNew[0].studentNo)}</strong>). Temporary password
                   = a random one for each student, shown once on a sheet you can print after
-                  creating. Each student must change it on first login. Company can be set later
-                  with Edit.
+                  creating. Each student must change it on first login. Company is filled from the
+                  file when it has a Company Name column; otherwise set it later with Edit.
                 </p>
               </>
             )}
