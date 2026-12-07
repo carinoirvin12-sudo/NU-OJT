@@ -175,9 +175,9 @@ export default function AdminActivities() {
           <h1>School Activities</h1>
         </div>
         <p className="muted" style={{ marginTop: 0 }}>
-          Students upload one entry per attendance (8 hrs each) with a proof. Approve an entry to
-          count its hours toward the fixed {ACTIVITY_REQUIRED_HOURS}-hour requirement. These hours
-          are separate from DTR hours and do not affect evaluation milestones.
+          Students upload one entry with a proof for each activity date. Approve an entry to count
+          its hours toward the fixed {ACTIVITY_REQUIRED_HOURS}-hour requirement. These hours are
+          separate from DTR hours and do not affect evaluation milestones.
         </p>
 
         <div className="stats">

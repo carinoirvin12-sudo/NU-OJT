@@ -195,7 +195,7 @@ export default function StudentActivities() {
                 ? "Requirement completed."
                 : pending > 0
                   ? `${pending} waiting for admin approval`
-                  : `${HOURS_PER_ATTENDANCE} hrs per attendance`}
+                  : "Hours count after admin approval"}
             </div>
           </div>
           <div className="stat">
@@ -245,8 +245,7 @@ export default function StudentActivities() {
             />
           </label>
           <p className="muted" style={{ marginTop: 0 }}>
-            One attendance = <strong>{HOURS_PER_ATTENDANCE} hours</strong>. Photos are resized
-            automatically. An admin checks your proof before the hours count.
+            Photos are resized automatically. An admin checks your proof before the hours count.
           </p>
           {error && <p className="error">{error}</p>}
           <button className="btn-add" type="submit" disabled={busy}>
