@@ -1,20 +1,15 @@
 import { supabase } from "./supabase";
 
 /*
- * School activities are attendance-based: one activity date = 8 hours.
- * Students upload the activity and a proof (photo or PDF); an admin approves it.
- * Only approved hours count toward the 50 required, and they never mix with DTR hours.
+ * School activities are entered by the student with a proof photo/PDF.
+ * Hours count toward the 50 required (capped at 50) and never mix with DTR hours.
  */
 
 export const ACT_KEY = "ojt_school_activities";
 export const ACTIVITY_BUCKET = "activity-proofs";
 
-/** One attendance is always worth this many hours. */
-export const HOURS_PER_ATTENDANCE = 8;
 /** Every student needs this many school-activity hours. Fixed for the whole batch. */
 export const ACTIVITY_REQUIRED_HOURS = 50;
-
-export type ActivityStatus = "Pending" | "Approved" | "Rejected";
 
 export type SchoolActivity = {
   id: string;
@@ -26,26 +21,17 @@ export type SchoolActivity = {
   proofName?: string;
   /** Signed URL for the uploaded file. Made at load time; not saved to the database. */
   proof?: string;
-  status: ActivityStatus;
-  reviewedOn?: string;
-  rejectionReason?: string;
   submittedOn?: string; // YYYY-MM-DD, from created_at
 };
 
-/** Hours from entries an admin has approved (before the 50-hour cap). */
-export function approvedHours(list: SchoolActivity[]): number {
-  return list
-    .filter((a) => a.status === "Approved")
-    .reduce((sum, a) => sum + a.hours, 0);
+/** Total hours entered (before the 50-hour cap). */
+export function totalHours(list: SchoolActivity[]): number {
+  return list.reduce((sum, a) => sum + (Number(a.hours) || 0), 0);
 }
 
-/** Approved hours that count toward the requirement (capped at 50). */
+/** Hours that count toward the requirement (capped at 50). */
 export function countedHours(list: SchoolActivity[]): number {
-  return Math.min(ACTIVITY_REQUIRED_HOURS, approvedHours(list));
-}
-
-export function pendingCount(list: SchoolActivity[]): number {
-  return list.filter((a) => a.status === "Pending").length;
+  return Math.min(ACTIVITY_REQUIRED_HOURS, totalHours(list));
 }
 
 export function isImageProof(a: SchoolActivity): boolean {

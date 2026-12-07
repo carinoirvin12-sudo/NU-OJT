@@ -133,7 +133,7 @@ export default function AdminDashboard() {
               {round2(totalActivities)}
               <span className="stat-of"> / {scoped.length * ACTIVITY_REQUIRED_HOURS}</span>
             </div>
-            <div className="stat-sub">approved hrs</div>
+            <div className="stat-sub">hrs counted</div>
           </div>
         </div>
 

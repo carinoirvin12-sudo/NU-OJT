@@ -5,7 +5,7 @@ import { getCurrentAccount } from "../../lib/auth";
 import { EVAL_KEY, crossingWeek, evalDate } from "../../lib/evaluation";
 import type { Evaluation } from "../../lib/evaluation";
 import { useDataVersion } from "../../lib/useDataVersion";
-import { ACT_KEY, ACTIVITY_REQUIRED_HOURS, countedHours, pendingCount } from "../../lib/activities";
+import { ACT_KEY, ACTIVITY_REQUIRED_HOURS, countedHours } from "../../lib/activities";
 import type { SchoolActivity } from "../../lib/activities";
 import EmptyState from "../../components/EmptyState";
 
@@ -25,7 +25,6 @@ export default function StudentDTR() {
     (a) => a.studentId === studentId
   );
   const activityHours = countedHours(myActivities);
-  const activityPending = pendingCount(myActivities);
   const activityPct = Math.min(100, (activityHours / ACTIVITY_REQUIRED_HOURS) * 100);
   const activityDone = activityHours >= ACTIVITY_REQUIRED_HOURS;
 
@@ -122,15 +121,7 @@ export default function StudentDTR() {
             />
           </div>
           <div className="stat-sub">
-            {activityDone ? (
-              "Requirement completed."
-            ) : activityPending > 0 ? (
-              `${activityPending} waiting for approval`
-            ) : (
-              <>
-                <Link to="/student/activities">Add an activity</Link>
-              </>
-            )}
+            {activityDone ? "Requirement completed." : <Link to="/student/activities">Add an activity</Link>}
           </div>
         </div>
       </div>

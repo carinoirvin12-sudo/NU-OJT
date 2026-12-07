@@ -42,7 +42,7 @@ const DESTINATIONS: Destination[] = [
   {
     id: "activities",
     label: "School Activities",
-    hint: "Approve uploaded activities and proof",
+    hint: "View uploaded activities and proof",
     to: "/admin/activities",
     icon: (
       <svg {...iconProps}>

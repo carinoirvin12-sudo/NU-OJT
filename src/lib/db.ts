@@ -15,7 +15,7 @@ import type { Evaluation } from "./evaluation";
 import type { MouRecord } from "./mou";
 import type { Application } from "./application";
 import { ACT_KEY, ACTIVITY_BUCKET } from "./activities";
-import type { ActivityStatus, SchoolActivity } from "./activities";
+import type { SchoolActivity } from "./activities";
 
 type Row = Record<string, unknown>;
 
@@ -196,9 +196,9 @@ const SPECS: Record<string, Spec> = {
       hours: a.hours,
       proof_path: a.proofPath,
       proof_name: a.proofName ?? "",
-      status: a.status,
-      reviewed_on: orNull(a.reviewedOn),
-      rejection_reason: a.rejectionReason ?? "",
+      status: "Approved",
+      reviewed_on: null,
+      rejection_reason: "",
     }),
     fromRow: (r) => ({
       id: str(r.id),
@@ -208,9 +208,6 @@ const SPECS: Record<string, Spec> = {
       hours: num(r.hours),
       proofPath: str(r.proof_path),
       proofName: str(r.proof_name),
-      status: str(r.status) as ActivityStatus,
-      reviewedOn: str(r.reviewed_on) || undefined,
-      rejectionReason: str(r.rejection_reason),
       submittedOn: str(r.created_at).slice(0, 10),
     }),
   }),

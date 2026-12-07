@@ -5,10 +5,8 @@ import { getCurrentAccount } from "../../lib/auth";
 import {
   ACT_KEY,
   ACTIVITY_REQUIRED_HOURS,
-  HOURS_PER_ATTENDANCE,
   countedHours,
   deleteProof,
-  pendingCount,
   prepareProof,
   uploadProof,
 } from "../../lib/activities";
@@ -22,13 +20,6 @@ import EmptyState from "../../components/EmptyState";
 const todayIso = () => new Date().toLocaleDateString("en-CA");
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-const statusChip = (status: SchoolActivity["status"]) =>
-  status === "Approved"
-    ? "chip chip-done"
-    : status === "Rejected"
-      ? "chip chip-bad"
-      : "chip chip-progress";
-
 const newId = () =>
   crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
@@ -37,6 +28,7 @@ export default function StudentActivities() {
   const [tick, setTick] = useState(0);
   const [title, setTitle] = useState("");
   const [date, setDate] = useState("");
+  const [hours, setHours] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -45,6 +37,7 @@ export default function StudentActivities() {
     id: string;
     title: string;
     date: string;
+    hours: string;
     proofPath: string;
     file: File | null;
   } | null>(null);
@@ -65,12 +58,11 @@ export default function StudentActivities() {
       );
   }, [studentId, version, tick]);
 
-  const approved = countedHours(mine);
-  const pending = pendingCount(mine);
-  const pct = Math.min(100, (approved / ACTIVITY_REQUIRED_HOURS) * 100);
-  const done = approved >= ACTIVITY_REQUIRED_HOURS;
+  const counted = countedHours(mine);
+  const pct = Math.min(100, (counted / ACTIVITY_REQUIRED_HOURS) * 100);
+  const done = counted >= ACTIVITY_REQUIRED_HOURS;
 
-  const dirty = !!(title.trim() || date || file || editing);
+  const dirty = !!(title.trim() || date || hours || file || editing);
   useDirty("student-activities-form", dirty);
 
   function saveList(next: SchoolActivity[]) {
@@ -82,9 +74,14 @@ export default function StudentActivities() {
     e.preventDefault();
     setError("");
     const cleanTitle = title.trim();
+    const hrs = Number(hours);
     if (!cleanTitle) return setError("Please type the title of the activity.");
     if (!date) return setError("Please pick the date of the activity.");
     if (date > todayIso()) return setError("The date cannot be in the future.");
+    if (!hours || !Number.isFinite(hrs) || hrs <= 0) {
+      return setError("Please enter the hours rendered (more than 0).");
+    }
+    if (hrs > 24) return setError("Hours for one activity cannot be more than 24.");
     if (!file) return setError("Please attach a proof (photo or PDF).");
     if (!studentId) return setError("Your account is not linked to a student record.");
 
@@ -97,21 +94,21 @@ export default function StudentActivities() {
         studentId,
         title: cleanTitle,
         activityDate: date,
-        hours: HOURS_PER_ATTENDANCE,
+        hours: round2(hrs),
         proofPath: uploaded.path,
         proofName: prepared.name,
         proof: uploaded.url,
-        status: "Pending",
         submittedOn: todayIso(),
       };
       saveList([...load<SchoolActivity[]>(ACT_KEY, []), item]);
       setTitle("");
       setDate("");
+      setHours("");
       setFile(null);
       if (fileRef.current) fileRef.current.value = "";
-      toast("Activity submitted. It will count once an admin approves it.");
+      toast("Activity saved.");
     } catch (err) {
-      toast(err instanceof Error ? err.message : "Could not submit the activity.", "error");
+      toast(err instanceof Error ? err.message : "Could not save the activity.", "error");
     } finally {
       setBusy(false);
     }
@@ -120,14 +117,17 @@ export default function StudentActivities() {
   async function saveEdit() {
     if (!editing || busy) return;
     const cleanTitle = editing.title.trim();
+    const hrs = Number(editing.hours);
     if (!cleanTitle) return setError("Please type the title of the activity.");
     if (!editing.date) return setError("Please pick the date of the activity.");
     if (editing.date > todayIso()) return setError("The date cannot be in the future.");
+    if (!editing.hours || !Number.isFinite(hrs) || hrs <= 0) {
+      return setError("Please enter the hours rendered (more than 0).");
+    }
+    if (hrs > 24) return setError("Hours for one activity cannot be more than 24.");
 
     setBusy(true);
     try {
-      // A rejected entry can be fixed here: an optional new proof replaces the old one,
-      // and saving always sends it back to Pending for another review.
       let uploaded: { path: string; url: string } | null = null;
       let proofName = "";
       if (editing.file) {
@@ -141,12 +141,10 @@ export default function StudentActivities() {
               ...a,
               title: cleanTitle,
               activityDate: editing.date,
+              hours: round2(hrs),
               proofPath: uploaded?.path ?? a.proofPath,
               proofName: uploaded ? proofName : a.proofName,
               proof: uploaded?.url ?? a.proof,
-              status: "Pending" as const,
-              reviewedOn: undefined,
-              rejectionReason: "",
             }
           : a
       );
@@ -156,7 +154,7 @@ export default function StudentActivities() {
       }
       setEditing(null);
       setError("");
-      toast("Activity updated and sent for approval.");
+      toast("Activity updated.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update the activity.");
     } finally {
@@ -181,7 +179,7 @@ export default function StudentActivities() {
           <div className="stat">
             <div className="stat-label">School activity hours</div>
             <div className="stat-value">
-              {round2(approved)}
+              {round2(counted)}
               <span className="stat-of"> / {ACTIVITY_REQUIRED_HOURS}</span>
             </div>
             <div className="progress progress-sm" aria-hidden="true">
@@ -191,11 +189,7 @@ export default function StudentActivities() {
               />
             </div>
             <div className="stat-sub">
-              {done
-                ? "Requirement completed."
-                : pending > 0
-                  ? `${pending} waiting for admin approval`
-                  : "Hours count after admin approval"}
+              {done ? "Requirement completed." : "Hours are counted up to 50."}
             </div>
           </div>
           <div className="stat">
@@ -233,6 +227,17 @@ export default function StudentActivities() {
                 onChange={(e) => setDate(e.target.value)}
               />
             </label>
+            <label>
+              Hours rendered
+              <input
+                className="input"
+                type="number"
+                min="0"
+                step="any"
+                value={hours}
+                onChange={(e) => setHours(e.target.value)}
+              />
+            </label>
           </div>
           <label className="block-label" style={{ marginTop: 12 }}>
             Proof (photo or PDF, up to 5 MB)
@@ -244,11 +249,12 @@ export default function StudentActivities() {
             />
           </label>
           <p className="muted" style={{ marginTop: 0 }}>
-            Photos are resized automatically. An admin checks your proof before the hours count.
+            Photos are resized automatically. Only up to {ACTIVITY_REQUIRED_HOURS} hours total will
+            count toward the requirement.
           </p>
           {error && <p className="error">{error}</p>}
           <button className="btn-add" type="submit" disabled={busy}>
-            {busy ? "Uploading..." : "Submit activity"}
+            {busy ? "Saving..." : "Save activity"}
           </button>
         </form>
       </div>
@@ -258,7 +264,7 @@ export default function StudentActivities() {
         {mine.length === 0 ? (
           <EmptyState
             title="No activities yet"
-            hint="Add your first school activity above. It will appear here while it waits for approval."
+            hint="Add your first school activity above. It will appear here right away."
           />
         ) : (
           <div className="table-scroll">
@@ -269,7 +275,6 @@ export default function StudentActivities() {
                   <th>Activity</th>
                   <th>Hours</th>
                   <th>Proof</th>
-                  <th>Status</th>
                   <th></th>
                 </tr>
               </thead>
@@ -277,13 +282,8 @@ export default function StudentActivities() {
                 {mine.map((a) => (
                   <tr key={a.id}>
                     <td>{formatDate(a.activityDate)}</td>
-                    <td>
-                      {a.title}
-                      {a.status === "Rejected" && a.rejectionReason && (
-                        <div className="muted">Reason: {a.rejectionReason}</div>
-                      )}
-                    </td>
-                    <td>{a.hours}</td>
+                    <td>{a.title}</td>
+                    <td>{round2(a.hours)}</td>
                     <td>
                       {a.proof ? (
                         <a href={a.proof} target="_blank" rel="noreferrer">
@@ -294,38 +294,32 @@ export default function StudentActivities() {
                       )}
                     </td>
                     <td>
-                      <span className={statusChip(a.status)}>{a.status}</span>
-                    </td>
-                    <td>
-                      {a.status !== "Approved" ? (
-                        <div className="cell-actions">
-                          <button
-                            className="cell-detail"
-                            type="button"
-                            onClick={() => {
-                              setError("");
-                              setEditing({
-                                id: a.id,
-                                title: a.title,
-                                date: a.activityDate,
-                                proofPath: a.proofPath,
-                                file: null,
-                              });
-                            }}
-                          >
-                            {a.status === "Rejected" ? "Fix & resubmit" : "Edit"}
-                          </button>
-                          <button
-                            className="cell-detail danger"
-                            type="button"
-                            onClick={() => setDel(a)}
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="muted">Locked</span>
-                      )}
+                      <div className="cell-actions">
+                        <button
+                          className="cell-detail"
+                          type="button"
+                          onClick={() => {
+                            setError("");
+                            setEditing({
+                              id: a.id,
+                              title: a.title,
+                              date: a.activityDate,
+                              hours: String(a.hours),
+                              proofPath: a.proofPath,
+                              file: null,
+                            });
+                          }}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          className="cell-detail danger"
+                          type="button"
+                          onClick={() => setDel(a)}
+                        >
+                          Delete
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -333,10 +327,6 @@ export default function StudentActivities() {
             </table>
           </div>
         )}
-        <p className="muted" style={{ marginBottom: 0 }}>
-          You can edit or delete an activity while it is Pending or Rejected. Fixing a rejected entry
-          sends it back for approval. Approved activities are locked.
-        </p>
       </div>
 
       {editing && (
@@ -372,18 +362,24 @@ export default function StudentActivities() {
             />
           </label>
           <label className="block-label">
+            Hours rendered
+            <input
+              className="input"
+              type="number"
+              min="0"
+              step="any"
+              value={editing.hours}
+              onChange={(e) => setEditing({ ...editing, hours: e.target.value })}
+            />
+          </label>
+          <label className="block-label">
             {editing.file ? `New proof: ${editing.file.name}` : "Replace proof (optional)"}
             <input
               type="file"
               accept="image/*,application/pdf"
-              onChange={(e) =>
-                setEditing({ ...editing, file: e.target.files?.[0] ?? null })
-              }
+              onChange={(e) => setEditing({ ...editing, file: e.target.files?.[0] ?? null })}
             />
           </label>
-          <p className="muted" style={{ marginTop: 0 }}>
-            Saving sends this activity back to Pending for the admin to check again.
-          </p>
           {error && <p className="error">{error}</p>}
         </ConfirmDialog>
       )}

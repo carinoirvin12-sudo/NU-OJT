@@ -2,14 +2,8 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { formatDate, load, save } from "../../lib/storage";
 import type { Student } from "../../lib/storage";
-import {
-  ACT_KEY,
-  ACTIVITY_REQUIRED_HOURS,
-  countedHours,
-  deleteProof,
-  pendingCount,
-} from "../../lib/activities";
-import type { ActivityStatus, SchoolActivity } from "../../lib/activities";
+import { ACT_KEY, ACTIVITY_REQUIRED_HOURS, countedHours, deleteProof } from "../../lib/activities";
+import type { SchoolActivity } from "../../lib/activities";
 import { useDataVersion } from "../../lib/useDataVersion";
 import { useSection } from "../../lib/useSection";
 import { useStudentFocus } from "../../lib/useStudentFocus";
@@ -19,29 +13,18 @@ import EmptyState from "../../components/EmptyState";
 
 const ALL = "All";
 const NO_SECTION = "No section";
-const todayIso = () => new Date().toLocaleDateString("en-CA");
 const round2 = (n: number) => Math.round(n * 100) / 100;
-
-const statusChip = (status: ActivityStatus) =>
-  status === "Approved"
-    ? "chip chip-done"
-    : status === "Rejected"
-      ? "chip chip-bad"
-      : "chip chip-progress";
-
-const STATUS_ORDER: Record<ActivityStatus, number> = {
-  Pending: 0,
-  Rejected: 1,
-  Approved: 2,
-};
 
 export default function AdminActivities() {
   const version = useDataVersion();
   const [tick, setTick] = useState(0);
-  const [status, setStatus] = useState<"All" | ActivityStatus>("All");
   const [search, setSearch] = useState("");
-  const [editing, setEditing] = useState<{ id: string; title: string; date: string } | null>(null);
-  const [rejecting, setRejecting] = useState<{ id: string; reason: string } | null>(null);
+  const [editing, setEditing] = useState<{
+    id: string;
+    title: string;
+    date: string;
+    hours: string;
+  } | null>(null);
   const [del, setDel] = useState<SchoolActivity | null>(null);
   const [error, setError] = useState("");
 
@@ -57,7 +40,6 @@ export default function AdminActivities() {
   useStudentFocus((id) => {
     const s = studentOf(id);
     if (!s) return;
-    setStatus("All");
     setSection(sectionOf(s));
     setSearch(s.studentNo);
   });
@@ -71,7 +53,6 @@ export default function AdminActivities() {
       .filter(({ a, s }) => {
         if (!s) return false;
         if (section !== ALL && sectionOf(s) !== section) return false;
-        if (status !== "All" && a.status !== status) return false;
         if (!q) return true;
         return (
           s.name.toLowerCase().includes(q) ||
@@ -81,83 +62,52 @@ export default function AdminActivities() {
       })
       .sort(
         ({ a: a1 }, { a: a2 }) =>
-          STATUS_ORDER[a1.status] - STATUS_ORDER[a2.status] ||
           a2.activityDate.localeCompare(a1.activityDate) ||
           (a2.submittedOn ?? "").localeCompare(a1.submittedOn ?? "")
       );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [version, tick, section, status, search]);
+  }, [version, tick, section, search]);
 
-  // Approved activity hours per student, capped at 50 and based on ALL their entries
-  // (not just the rows currently filtered on screen).
   const countedByStudent = useMemo(() => {
     void version;
     void tick;
     const all = load<SchoolActivity[]>(ACT_KEY, []);
     const map = new Map<string, number>();
     for (const s of students) {
-      map.set(
-        s.id,
-        countedHours(all.filter((a) => a.studentId === s.id))
-      );
+      map.set(s.id, countedHours(all.filter((a) => a.studentId === s.id)));
     }
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version, tick, students.length]);
 
-  const pending = pendingCount(rows.map((r) => r.a));
-  const approvedTotal = rows.reduce((sum, { a }) => sum + (a.status === "Approved" ? a.hours : 0), 0);
   const studentsShown = new Set(rows.map(({ s }) => s!.id)).size;
+  const hoursShown = rows.reduce((sum, { a }) => sum + (Number(a.hours) || 0), 0);
 
   function saveList(next: SchoolActivity[]) {
     save(ACT_KEY, next);
     setTick((n) => n + 1);
   }
 
-  function setStatusOf(a: SchoolActivity, next: ActivityStatus, reason = "") {
-    saveList(
-      load<SchoolActivity[]>(ACT_KEY, []).map((x) =>
-        x.id === a.id
-          ? {
-              ...x,
-              status: next,
-              reviewedOn: next === "Pending" ? undefined : todayIso(),
-              rejectionReason: reason,
-            }
-          : x
-      )
-    );
-    toast(
-      next === "Approved"
-        ? `${a.hours} hrs approved.`
-        : next === "Rejected"
-          ? "Activity rejected."
-          : "Activity moved back to Pending."
-    );
-  }
-
   function saveEdit() {
     if (!editing) return;
     const cleanTitle = editing.title.trim();
+    const hrs = Number(editing.hours);
     if (!cleanTitle) return setError("Please type the title of the activity.");
     if (!editing.date) return setError("Please pick the date of the activity.");
+    if (!editing.hours || !Number.isFinite(hrs) || hrs <= 0) {
+      return setError("Please enter the hours rendered (more than 0).");
+    }
+    if (hrs > 24) return setError("Hours for one activity cannot be more than 24.");
     saveList(
       load<SchoolActivity[]>(ACT_KEY, []).map((a) =>
         a.id === editing.id
-          ? { ...a, title: cleanTitle, activityDate: editing.date }
+          ? { ...a, title: cleanTitle, activityDate: editing.date, hours: round2(hrs) }
           : a
       )
     );
     setEditing(null);
     setError("");
     toast("Activity updated.");
-  }
-
-  function doReject() {
-    if (!rejecting) return;
-    const a = load<SchoolActivity[]>(ACT_KEY, []).find((x) => x.id === rejecting.id);
-    if (a) setStatusOf(a, "Rejected", rejecting.reason.trim() || "No reason given.");
-    setRejecting(null);
   }
 
   function doDelete() {
@@ -175,24 +125,24 @@ export default function AdminActivities() {
           <h1>School Activities</h1>
         </div>
         <p className="muted" style={{ marginTop: 0 }}>
-          Students upload one entry with a proof for each activity date. Approve an entry to count
-          its hours toward the fixed {ACTIVITY_REQUIRED_HOURS}-hour requirement. These hours are
-          separate from DTR hours and do not affect evaluation milestones.
+          Students enter their activities and hours, with proof. Hours count toward the fixed{" "}
+          {ACTIVITY_REQUIRED_HOURS}-hour requirement (capped at {ACTIVITY_REQUIRED_HOURS}). These
+          hours are separate from DTR hours and do not affect evaluation milestones.
         </p>
 
         <div className="stats">
           <div className="stat">
-            <div className="stat-label">Pending</div>
-            <div className="stat-value">{pending}</div>
-            <div className="stat-sub">waiting for your review</div>
+            <div className="stat-label">Activities shown</div>
+            <div className="stat-value">{rows.length}</div>
+            <div className="stat-sub">{studentsShown} student(s) in this view</div>
           </div>
           <div className="stat">
-            <div className="stat-label">Approved hours shown</div>
+            <div className="stat-label">Hours shown</div>
             <div className="stat-value">
-              {round2(approvedTotal)}
+              {round2(hoursShown)}
               <span className="stat-of"> hrs</span>
             </div>
-            <div className="stat-sub">{studentsShown} student(s) in this view</div>
+            <div className="stat-sub">total entered (before 50-hr cap)</div>
           </div>
           <div className="stat">
             <div className="stat-label">Required per student</div>
@@ -206,33 +156,13 @@ export default function AdminActivities() {
 
         <div className="pager section-tabs">
           {[ALL, ...sections].map((sec) => (
-            <button
-              key={sec}
-              className={sec === section ? "active" : ""}
-              onClick={() => setSection(sec)}
-            >
-              {sec} (
-              {sec === ALL
-                ? students.length
-                : students.filter((s) => sectionOf(s) === sec).length}
-              )
+            <button key={sec} className={sec === section ? "active" : ""} onClick={() => setSection(sec)}>
+              {sec} ({sec === ALL ? students.length : students.filter((s) => sectionOf(s) === sec).length})
             </button>
           ))}
         </div>
 
         <div className="dtr-filters">
-          <label>
-            Status
-            <select
-              value={status}
-              onChange={(e) => setStatus(e.target.value as "All" | ActivityStatus)}
-            >
-              <option value="All">All</option>
-              <option value="Pending">Pending</option>
-              <option value="Approved">Approved</option>
-              <option value="Rejected">Rejected</option>
-            </select>
-          </label>
           <input
             className="input dtr-search"
             type="search"
@@ -250,7 +180,7 @@ export default function AdminActivities() {
         {rows.length === 0 ? (
           <EmptyState
             title="No school activities here"
-            hint="Try another section or status. Students' uploads appear here as soon as they submit them."
+            hint="Try another section or search. Activities appear here as soon as students add them."
           />
         ) : (
           <div className="table-scroll">
@@ -262,7 +192,6 @@ export default function AdminActivities() {
                   <th>Date</th>
                   <th>Hours</th>
                   <th>Proof</th>
-                  <th>Status</th>
                   <th>Actions</th>
                 </tr>
               </thead>
@@ -279,18 +208,12 @@ export default function AdminActivities() {
                           {student.studentNo} | {sectionOf(student)}
                         </div>
                         <div className="muted">
-                          {round2(countedByStudent.get(student.id) ?? 0)} / {ACTIVITY_REQUIRED_HOURS}{" "}
-                          hrs approved
+                          {round2(countedByStudent.get(student.id) ?? 0)} / {ACTIVITY_REQUIRED_HOURS} hrs counted
                         </div>
                       </td>
-                      <td>
-                        {a.title}
-                        {a.status === "Rejected" && a.rejectionReason && (
-                          <div className="muted">Reason: {a.rejectionReason}</div>
-                        )}
-                      </td>
+                      <td>{a.title}</td>
                       <td>{formatDate(a.activityDate)}</td>
-                      <td>{a.hours}</td>
+                      <td>{round2(a.hours)}</td>
                       <td>
                         {a.proof ? (
                           <a href={a.proof} target="_blank" rel="noreferrer">
@@ -301,60 +224,18 @@ export default function AdminActivities() {
                         )}
                       </td>
                       <td>
-                        <span className={statusChip(a.status)}>{a.status}</span>
-                        {a.reviewedOn && (
-                          <div className="muted">{formatDate(a.reviewedOn)}</div>
-                        )}
-                      </td>
-                      <td>
                         <div className="cell-actions">
-                          {a.status !== "Approved" && (
-                            <button
-                              className="cell-detail"
-                              type="button"
-                              onClick={() => setStatusOf(a, "Approved")}
-                            >
-                              Approve
-                            </button>
-                          )}
-                          {a.status !== "Rejected" && (
-                            <button
-                              className="cell-detail danger"
-                              type="button"
-                              onClick={() => setRejecting({ id: a.id, reason: "" })}
-                            >
-                              Reject
-                            </button>
-                          )}
-                          {a.status !== "Pending" && (
-                            <button
-                              className="cell-detail"
-                              type="button"
-                              title="Move back to Pending so the student can edit it"
-                              onClick={() => setStatusOf(a, "Pending")}
-                            >
-                              Set pending
-                            </button>
-                          )}
                           <button
                             className="cell-detail"
                             type="button"
                             onClick={() => {
                               setError("");
-                              setEditing({
-                                id: a.id,
-                                title: a.title,
-                                date: a.activityDate,
-                              });
+                              setEditing({ id: a.id, title: a.title, date: a.activityDate, hours: String(a.hours) });
                             }}
                           >
                             Edit
                           </button>
-                          <button
-                            className="cell-detail danger"
-                            type="button"
-                            onClick={() => setDel(a)}
-                          >
+                          <button className="cell-detail danger" type="button" onClick={() => setDel(a)}>
                             Delete
                           </button>
                         </div>
@@ -398,31 +279,18 @@ export default function AdminActivities() {
               onChange={(e) => setEditing({ ...editing, date: e.target.value })}
             />
           </label>
-          {error && <p className="error">{error}</p>}
-        </ConfirmDialog>
-      )}
-
-      {rejecting && (
-        <ConfirmDialog
-          danger
-          title="Reject this activity?"
-          message="The student will see the reason and can submit it again."
-          confirmLabel="Reject activity"
-          confirmDisabled={!rejecting.reason.trim()}
-          onConfirm={doReject}
-          onCancel={() => setRejecting(null)}
-        >
           <label className="block-label">
-            Reason (shown to the student)
-            <textarea
+            Hours rendered
+            <input
               className="input"
-              rows={3}
-              autoFocus
-              value={rejecting.reason}
-              onChange={(e) => setRejecting({ ...rejecting, reason: e.target.value })}
-              placeholder="e.g. Proof does not match the attendance sheet"
+              type="number"
+              min="0"
+              step="any"
+              value={editing.hours}
+              onChange={(e) => setEditing({ ...editing, hours: e.target.value })}
             />
           </label>
+          {error && <p className="error">{error}</p>}
         </ConfirmDialog>
       )}
 

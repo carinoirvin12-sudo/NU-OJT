@@ -17,12 +17,7 @@ import EmptyState from "../../components/EmptyState";
 import PrintHeader from "../../components/PrintHeader";
 import { EVAL_KEY, evalInfo, evalLabel, evalDate, crossingWeek } from "../../lib/evaluation";
 import type { Evaluation } from "../../lib/evaluation";
-import {
-  ACT_KEY,
-  ACTIVITY_REQUIRED_HOURS,
-  countedHours,
-  pendingCount,
-} from "../../lib/activities";
+import { ACT_KEY, ACTIVITY_REQUIRED_HOURS, countedHours } from "../../lib/activities";
 import type { SchoolActivity } from "../../lib/activities";
 
 const WEEKS_KEY = "ojt_report_weeks"; // week columns the admin added (shared with Weekly Reports)
@@ -154,11 +149,10 @@ export default function AdminDTR() {
   const hoursOf = (id: string) => recordsOf(id).reduce((sum, r) => sum + r.totalHours, 0);
   const isDone = (s: Student) => s.requiredHours > 0 && hoursOf(s.id) >= s.requiredHours;
 
-  // School activities are a separate bucket: approved hours only, capped at 50.
+  // School activities are a separate bucket: entered hours only, capped at 50.
   const activities = load<SchoolActivity[]>(ACT_KEY, []);
   const actOf = (id: string) => activities.filter((a) => a.studentId === id);
   const actHoursOf = (id: string) => countedHours(actOf(id));
-  const actPendingOf = (id: string) => pendingCount(actOf(id));
 
   // Filter by status, then sort (the default keeps the Excel order).
   const byStatus = searched.filter((s) => {
@@ -993,11 +987,6 @@ export default function AdminDTR() {
                     <td className="dtr-total">
                       <div>
                         {round2(actHoursOf(s.id))} / {ACTIVITY_REQUIRED_HOURS} hrs
-                        {actPendingOf(s.id) > 0 && (
-                          <span className="chip chip-progress">
-                            {actPendingOf(s.id)} pending
-                          </span>
-                        )}
                       </div>
                       <div className="dtr-progress" aria-hidden="true">
                         <div
