@@ -221,7 +221,6 @@ export default function StudentActivities() {
                 maxLength={200}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Tree planting"
               />
             </label>
             <label>
