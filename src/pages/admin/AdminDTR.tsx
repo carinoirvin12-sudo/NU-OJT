@@ -956,8 +956,8 @@ export default function AdminDTR() {
                 <th className="col-n">#</th>
                 <th className="col-name">Student Name</th>
                 <th>Student No.</th>
-                <th>Total Hours</th>
                 <th>School Activities</th>
+                <th>Total Hours</th>
                 {Array.from({ length: maxWeeks }, (_, i) => (
                   <th key={i}>Week {i + 1}</th>
                 ))}
@@ -990,6 +990,31 @@ export default function AdminDTR() {
                       )}
                     </td>
                     <td>{s.studentNo}</td>
+                    <td className="dtr-total">
+                      <div>
+                        {round2(actHoursOf(s.id))} / {ACTIVITY_REQUIRED_HOURS} hrs
+                        {actPendingOf(s.id) > 0 && (
+                          <span className="chip chip-progress">
+                            {actPendingOf(s.id)} pending
+                          </span>
+                        )}
+                      </div>
+                      <div className="dtr-progress" aria-hidden="true">
+                        <div
+                          className={
+                            actHoursOf(s.id) >= ACTIVITY_REQUIRED_HOURS
+                              ? "dtr-progress-bar done"
+                              : "dtr-progress-bar"
+                          }
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              (actHoursOf(s.id) / ACTIVITY_REQUIRED_HOURS) * 100
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    </td>
                     <td className={ei.kind === "ready" ? "dtr-total eval-ready" : "dtr-total"}>
                       <div>
                         {total}
@@ -1038,31 +1063,6 @@ export default function AdminDTR() {
                           Next evaluation: {ei.milestone} hrs
                         </div>
                       )}
-                    </td>
-                    <td className="dtr-total">
-                      <div>
-                        {round2(actHoursOf(s.id))} / {ACTIVITY_REQUIRED_HOURS} hrs
-                        {actPendingOf(s.id) > 0 && (
-                          <span className="chip chip-progress">
-                            {actPendingOf(s.id)} pending
-                          </span>
-                        )}
-                      </div>
-                      <div className="dtr-progress" aria-hidden="true">
-                        <div
-                          className={
-                            actHoursOf(s.id) >= ACTIVITY_REQUIRED_HOURS
-                              ? "dtr-progress-bar done"
-                              : "dtr-progress-bar"
-                          }
-                          style={{
-                            width: `${Math.min(
-                              100,
-                              (actHoursOf(s.id) / ACTIVITY_REQUIRED_HOURS) * 100
-                            )}%`,
-                          }}
-                        />
-                      </div>
                     </td>
                     {Array.from({ length: maxWeeks }, (_, i) => {
                       const r = weeks[i];
@@ -1172,12 +1172,12 @@ export default function AdminDTR() {
                   <td className="col-name">Total ({rows.length} students)</td>
                   <td></td>
                   <td className="dtr-total">
-                    {round2(sumTotal)}
-                    {sumRequired > 0 && ` / ${sumRequired}`} hrs
-                  </td>
-                  <td className="dtr-total">
                     {round2(sumActivities)}
                     {sumActivitiesRequired > 0 && ` / ${sumActivitiesRequired}`} hrs
+                  </td>
+                  <td className="dtr-total">
+                    {round2(sumTotal)}
+                    {sumRequired > 0 && ` / ${sumRequired}`} hrs
                   </td>
                   {weekSums.map((n, i) => (
                     <td key={i}>{n > 0 ? `${round2(n)} hrs` : "—"}</td>
