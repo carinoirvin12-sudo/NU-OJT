@@ -101,7 +101,7 @@ export default function AdminStudents() {
   const [editError, setEditError] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const [imp, setImp] = useState<{ fileName: string; list: StudentImport[] } | null>(null);
-  const [impHours, setImpHours] = useState("486");
+  const [impHours, setImpHours] = useState("350");
   const [impMsg, setImpMsg] = useState("");
   const [impDone, setImpDone] = useState(false);
   const [wipe, setWipe] = useState<"section" | "all" | null>(null);

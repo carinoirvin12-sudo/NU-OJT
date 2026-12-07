@@ -111,8 +111,8 @@ export default function Layout({ title, links }: Props) {
   // Tab title: "DTR | Admin | OJT Tracker"
   const current = links.find((l) => pathname.startsWith(l.to));
   usePageTitle(current ? `${current.label} | ${title}` : title);
-  // The admin DTR grid needs more horizontal room than the other pages.
-  const wide = pathname.startsWith("/admin/dtr");
+  // The admin DTR grid and the activities table need more horizontal room than the other pages.
+  const wide = pathname.startsWith("/admin/dtr") || pathname.startsWith("/admin/activities");
 
   // ---------- staying fresh ----------
   // Data is downloaded once at login. Quietly download it again when the tab

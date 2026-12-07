@@ -14,6 +14,8 @@ import type { Student, DtrRecord, WeeklyReport } from "./storage";
 import type { Evaluation } from "./evaluation";
 import type { MouRecord } from "./mou";
 import type { Application } from "./application";
+import { ACT_KEY, ACTIVITY_BUCKET } from "./activities";
+import type { ActivityStatus, SchoolActivity } from "./activities";
 
 type Row = Record<string, unknown>;
 
@@ -180,6 +182,39 @@ const SPECS: Record<string, Spec> = {
     }),
   }),
 
+  [ACT_KEY]: spec<SchoolActivity>({
+    table: "school_activities",
+    pk: "id",
+    order: "id",
+    mode: "upsert",
+    idOf: (a) => a.id,
+    toRow: (a) => ({
+      id: a.id,
+      student_id: a.studentId,
+      title: a.title,
+      activity_date: a.activityDate,
+      hours: a.hours,
+      proof_path: a.proofPath,
+      proof_name: a.proofName ?? "",
+      status: a.status,
+      reviewed_on: orNull(a.reviewedOn),
+      rejection_reason: a.rejectionReason ?? "",
+    }),
+    fromRow: (r) => ({
+      id: str(r.id),
+      studentId: str(r.student_id),
+      title: str(r.title),
+      activityDate: str(r.activity_date),
+      hours: num(r.hours),
+      proofPath: str(r.proof_path),
+      proofName: str(r.proof_name),
+      status: str(r.status) as ActivityStatus,
+      reviewedOn: str(r.reviewed_on) || undefined,
+      rejectionReason: str(r.rejection_reason),
+      submittedOn: str(r.created_at).slice(0, 10),
+    }),
+  }),
+
   ojt_applications: spec<Application>({
     table: "applications",
     pk: "student_id",
@@ -327,6 +362,7 @@ export async function hydrate(admin: boolean): Promise<void> {
     .filter((p) => p.role === "student");
 
   await attachPhotoUrls((data.get("ojt_applications") ?? []) as Application[]);
+  await attachProofUrls((data.get(ACT_KEY) ?? []) as SchoolActivity[]);
 
   lastHydratedAt = Date.now();
   bumpDataVersion();
@@ -386,6 +422,30 @@ async function attachPhotoUrls(items: Application[]): Promise<void> {
     }
   } catch {
     // A missing photo URL is not fatal: the form still opens and the picture appears after a refresh.
+  }
+}
+
+/** Fills in `proof` with a signed URL for each school activity that has a stored file. */
+async function attachProofUrls(items: SchoolActivity[]): Promise<void> {
+  const paths = [...new Set(items.map((a) => a.proofPath).filter(Boolean))];
+  if (paths.length === 0) return;
+
+  try {
+    for (const group of chunks(paths, 100)) {
+      const { data: signed, error } = await supabase.storage
+        .from(ACTIVITY_BUCKET)
+        .createSignedUrls(group, PHOTO_URL_SECONDS);
+      if (error) continue;
+      const byPath = new Map(
+        (signed ?? []).filter((s) => s.signedUrl).map((s) => [s.path, s.signedUrl])
+      );
+      for (const a of items) {
+        const url = a.proofPath ? byPath.get(a.proofPath) : undefined;
+        if (url) a.proof = url;
+      }
+    }
+  } catch {
+    // A missing proof URL is not fatal: the list still opens and links appear after a refresh.
   }
 }
 

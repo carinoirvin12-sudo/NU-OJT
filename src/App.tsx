@@ -12,9 +12,11 @@ const StudentDTR = lazy(() => import("./pages/student/StudentDTR"));
 const StudentReport = lazy(() => import("./pages/student/StudentReport"));
 const StudentApplication = lazy(() => import("./pages/student/StudentApplication"));
 const StudentMou = lazy(() => import("./pages/student/StudentMou"));
+const StudentActivities = lazy(() => import("./pages/student/StudentActivities"));
 const AdminDashboard = lazy(() => import("./pages/admin/AdminDashboard"));
 const AdminStudents = lazy(() => import("./pages/admin/AdminStudents"));
 const AdminDTR = lazy(() => import("./pages/admin/AdminDTR"));
+const AdminActivities = lazy(() => import("./pages/admin/AdminActivities"));
 const AdminReports = lazy(() => import("./pages/admin/AdminReports"));
 const AdminApplications = lazy(() => import("./pages/admin/AdminApplications"));
 const AdminMou = lazy(() => import("./pages/admin/AdminMou"));
@@ -35,6 +37,7 @@ window.addEventListener("vite:preloadError", () => {
 const studentLinks = [
   { to: "/student/home", label: "Home" },
   { to: "/student/dtr", label: "DTR" },
+  { to: "/student/activities", label: "School Activities" },
   { to: "/student/report", label: "Weekly Report" },
   { to: "/student/application", label: "Application Form" },
   { to: "/student/mou", label: "MOU" },
@@ -44,6 +47,7 @@ const adminLinks = [
   { to: "/admin/dashboard", label: "Dashboard" },
   { to: "/admin/students", label: "Students" },
   { to: "/admin/dtr", label: "DTR" },
+  { to: "/admin/activities", label: "School Activities" },
   { to: "/admin/reports", label: "Weekly Reports" },
   { to: "/admin/applications", label: "Applications" },
   { to: "/admin/mou", label: "MOU" },
@@ -62,6 +66,7 @@ export default function App() {
             <Route index element={<Navigate to="home" replace />} />
             <Route path="home" element={<StudentHome />} />
             <Route path="dtr" element={<StudentDTR />} />
+            <Route path="activities" element={<StudentActivities />} />
             <Route path="report" element={<StudentReport />} />
             <Route path="application" element={<StudentApplication />} />
             <Route path="mou" element={<StudentMou />} />
@@ -74,6 +79,7 @@ export default function App() {
             <Route path="dashboard" element={<AdminDashboard />} />
             <Route path="students" element={<AdminStudents />} />
             <Route path="dtr" element={<AdminDTR />} />
+            <Route path="activities" element={<AdminActivities />} />
             <Route path="reports" element={<AdminReports />} />
             <Route path="applications" element={<AdminApplications />} />
             <Route path="mou" element={<AdminMou />} />

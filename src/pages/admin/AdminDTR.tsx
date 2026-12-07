@@ -17,6 +17,13 @@ import EmptyState from "../../components/EmptyState";
 import PrintHeader from "../../components/PrintHeader";
 import { EVAL_KEY, evalInfo, evalLabel, evalDate, crossingWeek } from "../../lib/evaluation";
 import type { Evaluation } from "../../lib/evaluation";
+import {
+  ACT_KEY,
+  ACTIVITY_REQUIRED_HOURS,
+  countedHours,
+  pendingCount,
+} from "../../lib/activities";
+import type { SchoolActivity } from "../../lib/activities";
 
 const WEEKS_KEY = "ojt_report_weeks"; // week columns the admin added (shared with Weekly Reports)
 const KEY = "ojt_dtr_records";
@@ -147,6 +154,12 @@ export default function AdminDTR() {
   const hoursOf = (id: string) => recordsOf(id).reduce((sum, r) => sum + r.totalHours, 0);
   const isDone = (s: Student) => s.requiredHours > 0 && hoursOf(s.id) >= s.requiredHours;
 
+  // School activities are a separate bucket: approved hours only, capped at 50.
+  const activities = load<SchoolActivity[]>(ACT_KEY, []);
+  const actOf = (id: string) => activities.filter((a) => a.studentId === id);
+  const actHoursOf = (id: string) => countedHours(actOf(id));
+  const actPendingOf = (id: string) => pendingCount(actOf(id));
+
   // Filter by status, then sort (the default keeps the Excel order).
   const byStatus = searched.filter((s) => {
     if (statusFilter === "completed") return isDone(s);
@@ -168,6 +181,8 @@ export default function AdminDTR() {
   // Totals row (of the students currently shown)
   const sumTotal = rows.reduce((sum, s) => sum + hoursOf(s.id), 0);
   const sumRequired = rows.reduce((sum, s) => sum + s.requiredHours, 0);
+  const sumActivities = rows.reduce((sum, s) => sum + actHoursOf(s.id), 0);
+  const sumActivitiesRequired = rows.length * ACTIVITY_REQUIRED_HOURS;
   const weekSums = Array.from({ length: maxWeeks }, (_, i) =>
     rows.reduce((sum, s) => sum + (slotsOf(s.id)[i]?.totalHours ?? 0), 0)
   );
@@ -942,6 +957,7 @@ export default function AdminDTR() {
                 <th className="col-name">Student Name</th>
                 <th>Student No.</th>
                 <th>Total Hours</th>
+                <th>School Activities</th>
                 {Array.from({ length: maxWeeks }, (_, i) => (
                   <th key={i}>Week {i + 1}</th>
                 ))}
@@ -950,7 +966,7 @@ export default function AdminDTR() {
             <tbody>
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={maxWeeks + 4}>No students in this section match your search.</td>
+                  <td colSpan={maxWeeks + 5}>No students in this section match your search.</td>
                 </tr>
               )}
               {rows.map((s, rowIdx) => {
@@ -1022,6 +1038,31 @@ export default function AdminDTR() {
                           Next evaluation: {ei.milestone} hrs
                         </div>
                       )}
+                    </td>
+                    <td className="dtr-total">
+                      <div>
+                        {round2(actHoursOf(s.id))} / {ACTIVITY_REQUIRED_HOURS} hrs
+                        {actPendingOf(s.id) > 0 && (
+                          <span className="chip chip-progress">
+                            {actPendingOf(s.id)} pending
+                          </span>
+                        )}
+                      </div>
+                      <div className="dtr-progress" aria-hidden="true">
+                        <div
+                          className={
+                            actHoursOf(s.id) >= ACTIVITY_REQUIRED_HOURS
+                              ? "dtr-progress-bar done"
+                              : "dtr-progress-bar"
+                          }
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              (actHoursOf(s.id) / ACTIVITY_REQUIRED_HOURS) * 100
+                            )}%`,
+                          }}
+                        />
+                      </div>
                     </td>
                     {Array.from({ length: maxWeeks }, (_, i) => {
                       const r = weeks[i];
@@ -1133,6 +1174,10 @@ export default function AdminDTR() {
                   <td className="dtr-total">
                     {round2(sumTotal)}
                     {sumRequired > 0 && ` / ${sumRequired}`} hrs
+                  </td>
+                  <td className="dtr-total">
+                    {round2(sumActivities)}
+                    {sumActivitiesRequired > 0 && ` / ${sumActivitiesRequired}`} hrs
                   </td>
                   {weekSums.map((n, i) => (
                     <td key={i}>{n > 0 ? `${round2(n)} hrs` : "—"}</td>

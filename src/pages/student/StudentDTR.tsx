@@ -1,9 +1,12 @@
+import { Link } from "react-router-dom";
 import { load, formatDate, formatPeriod } from "../../lib/storage";
 import type { Student, DtrRecord } from "../../lib/storage";
 import { getCurrentAccount } from "../../lib/auth";
 import { EVAL_KEY, crossingWeek, evalDate } from "../../lib/evaluation";
 import type { Evaluation } from "../../lib/evaluation";
 import { useDataVersion } from "../../lib/useDataVersion";
+import { ACT_KEY, ACTIVITY_REQUIRED_HOURS, countedHours, pendingCount } from "../../lib/activities";
+import type { SchoolActivity } from "../../lib/activities";
 import EmptyState from "../../components/EmptyState";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -16,6 +19,15 @@ export default function StudentDTR() {
     .filter((r) => r.studentId === studentId)
     .sort((a, b) => (a.weekNo ?? 0) - (b.weekNo ?? 0) || a.periodStart.localeCompare(b.periodStart));
   const total = records.reduce((sum, r) => sum + r.totalHours, 0);
+
+  // School activities are tracked separately: they never add to the DTR total.
+  const myActivities = load<SchoolActivity[]>(ACT_KEY, []).filter(
+    (a) => a.studentId === studentId
+  );
+  const activityHours = countedHours(myActivities);
+  const activityPending = pendingCount(myActivities);
+  const activityPct = Math.min(100, (activityHours / ACTIVITY_REQUIRED_HOURS) * 100);
+  const activityDone = activityHours >= ACTIVITY_REQUIRED_HOURS;
 
   const required = student?.requiredHours ?? 0;
   const remaining = Math.max(required - total, 0);
@@ -81,6 +93,51 @@ export default function StudentDTR() {
           </>
         )}
       </div>
+
+      <div className="stats">
+        <div className="stat">
+          <div className="stat-label">OJT hours</div>
+          <div className="stat-value">
+            {round2(total)}
+            {required > 0 && <span className="stat-of"> / {required}</span>}
+          </div>
+          <div className="progress progress-sm" aria-hidden="true">
+            <div
+              className={done ? "progress-bar done" : "progress-bar"}
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+          <div className="stat-sub">{done ? "Requirement completed." : "From your DTR records."}</div>
+        </div>
+        <div className="stat">
+          <div className="stat-label">School activities</div>
+          <div className="stat-value">
+            {round2(activityHours)}
+            <span className="stat-of"> / {ACTIVITY_REQUIRED_HOURS}</span>
+          </div>
+          <div className="progress progress-sm" aria-hidden="true">
+            <div
+              className={activityDone ? "progress-bar done" : "progress-bar"}
+              style={{ width: `${activityPct}%` }}
+            />
+          </div>
+          <div className="stat-sub">
+            {activityDone ? (
+              "Requirement completed."
+            ) : activityPending > 0 ? (
+              `${activityPending} waiting for approval`
+            ) : (
+              <>
+                <Link to="/student/activities">Add an activity</Link>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+      <p className="muted">
+        Total requirement: {required > 0 ? required : 350} OJT + {ACTIVITY_REQUIRED_HOURS} school
+        activities. The two are tracked separately and are not added together.
+      </p>
 
       {myEvals.length > 0 && (
         <ul className="eval-summary">

@@ -40,6 +40,18 @@ const DESTINATIONS: Destination[] = [
     ),
   },
   {
+    id: "activities",
+    label: "School Activities",
+    hint: "Approve uploaded activities and proof",
+    to: "/admin/activities",
+    icon: (
+      <svg {...iconProps}>
+        <path d="M5 4h14v16H5z" />
+        <path d="M9 8h6M9 12h6M9 16h4" />
+      </svg>
+    ),
+  },
+  {
     id: "reports",
     label: "Weekly Reports",
     hint: "Mark weeks passed or not passed",

@@ -7,6 +7,8 @@ import type { Evaluation } from "../../lib/evaluation";
 import { APP_KEY } from "../../lib/application";
 import type { Application } from "../../lib/application";
 import { loadMou, mouOf, mouChip } from "../../lib/mou";
+import { ACT_KEY, ACTIVITY_REQUIRED_HOURS, countedHours, pendingCount } from "../../lib/activities";
+import type { SchoolActivity } from "../../lib/activities";
 import { useDataVersion } from "../../lib/useDataVersion";
 import EmptyState from "../../components/EmptyState";
 import "./StudentHome.css";
@@ -70,6 +72,13 @@ export default function StudentHome() {
 
   // MOU
   const mou = mouOf(loadMou(), studentId);
+
+  // School activities (separate from DTR hours)
+  const myActivities = load<SchoolActivity[]>(ACT_KEY, []).filter(
+    (a) => a.studentId === studentId
+  );
+  const actHours = countedHours(myActivities);
+  const actPending = pendingCount(myActivities);
 
   const name = firstName(student.name);
   const meta = [student.studentNo, student.section, student.company].filter(Boolean).join(" | ");
@@ -136,6 +145,16 @@ export default function StudentHome() {
             {passed} / {weekCount}
           </span>
           <span className="home-card-sub">weeks passed</span>
+        </Link>
+
+        <Link to="/student/activities" className="home-card">
+          <span className="home-card-label">School activities</span>
+          <span className="home-card-value">
+            {round2(actHours)} / {ACTIVITY_REQUIRED_HOURS}
+          </span>
+          <span className="home-card-sub">
+            {actPending > 0 ? `${actPending} waiting for approval` : "hrs approved"}
+          </span>
         </Link>
 
         <Link to="/student/dtr" className="home-card">

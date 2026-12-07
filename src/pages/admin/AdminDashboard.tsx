@@ -6,6 +6,8 @@ import { useSection } from "../../lib/useSection";
 import { useDataVersion } from "../../lib/useDataVersion";
 import { EVAL_KEY, evalInfo, evalLabel } from "../../lib/evaluation";
 import type { Evaluation } from "../../lib/evaluation";
+import { ACT_KEY, ACTIVITY_REQUIRED_HOURS, countedHours } from "../../lib/activities";
+import type { SchoolActivity } from "../../lib/activities";
 import EmptyState from "../../components/EmptyState";
 import "./AdminDashboard.css";
 
@@ -19,6 +21,7 @@ export default function AdminDashboard() {
   const students = load<Student[]>("ojt_students", []);
   const records = load<DtrRecord[]>("ojt_dtr_records", []);
   const evaluations = load<Evaluation[]>(EVAL_KEY, []);
+  const activities = load<SchoolActivity[]>(ACT_KEY, []);
 
   const sectionOf = (s: Student) => s.section?.trim() || NO_SECTION;
   const sections = [...new Set(students.map(sectionOf))].sort((a, b) =>
@@ -37,11 +40,13 @@ export default function AdminDashboard() {
       const total = mine.reduce((sum, r) => sum + r.totalHours, 0);
       const pct = s.requiredHours > 0 ? Math.min(100, (total / s.requiredHours) * 100) : 0;
       const done = s.requiredHours > 0 && total >= s.requiredHours;
-      return { s, total, pct, done, attention: attentionOf(mine) };
+      const act = countedHours(activities.filter((a) => a.studentId === s.id));
+      return { s, total, pct, done, act, attention: attentionOf(mine) };
     });
   const rows = buildRows(scoped);
 
   const totalHours = rows.reduce((sum, r) => sum + r.total, 0);
+  const totalActivities = rows.reduce((sum, r) => sum + r.act, 0);
   const totalRequired = scoped.reduce((sum, s) => sum + s.requiredHours, 0);
   const completed = rows.filter((r) => r.done).length;
   const overall = totalRequired > 0 ? Math.min(100, (totalHours / totalRequired) * 100) : 0;
@@ -121,6 +126,14 @@ export default function AdminDashboard() {
           <div className={attentionCount > 0 ? "stat stat-warn" : "stat stat-ok"}>
             <div className="stat-label">Needs attention</div>
             <div className="stat-value">{attentionCount}</div>
+          </div>
+          <div className="stat">
+            <div className="stat-label">School activities</div>
+            <div className="stat-value">
+              {round2(totalActivities)}
+              <span className="stat-of"> / {scoped.length * ACTIVITY_REQUIRED_HOURS}</span>
+            </div>
+            <div className="stat-sub">approved hrs</div>
           </div>
         </div>
 
@@ -238,11 +251,12 @@ export default function AdminDashboard() {
               <tr>
                 <th>Student</th>
                 <th>Hours</th>
+                <th>School Activities</th>
                 <th>Progress</th>
               </tr>
             </thead>
             <tbody>
-              {lowest.map(({ s, total, pct }) => (
+              {lowest.map(({ s, total, pct, act }) => (
                 <tr key={s.id}>
                   <td>
                     <Link {...dtrLink(s.id)}>{s.name}</Link>{" "}
@@ -250,6 +264,9 @@ export default function AdminDashboard() {
                   </td>
                   <td>
                     {round2(total)} / {s.requiredHours} hrs
+                  </td>
+                  <td>
+                    {round2(act)} / {ACTIVITY_REQUIRED_HOURS} hrs
                   </td>
                   <td className="cell-progress">
                     <div className="progress progress-sm" aria-hidden="true">
