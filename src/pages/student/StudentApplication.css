@@ -64,8 +64,9 @@
 
   /* Save / Print stay reachable at the bottom while scrolling a long form */
   .af-actions {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; margin: 0;
-    padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+    position: fixed; left: 0; right: 0; z-index: 5; margin: 0;
+    bottom: calc(var(--tabbar-h, 0px) + env(safe-area-inset-bottom, 0px)); /* just above the tab bar */
+    padding: 10px 12px;
     background: #fff; border-top: 1px solid var(--border); box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.06);
   }
   .af-actions button { flex: 1; min-height: 44px; }

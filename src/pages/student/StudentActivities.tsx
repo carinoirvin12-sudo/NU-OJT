@@ -170,6 +170,40 @@ export default function StudentActivities() {
     toast("Activity removed.");
   }
 
+  const proofLink = (a: SchoolActivity) =>
+    a.proof ? (
+      <a href={a.proof} target="_blank" rel="noreferrer">
+        {/\.pdf$/i.test(a.proofPath) ? "Open PDF" : "View photo"}
+      </a>
+    ) : (
+      <span className="muted">{a.proofName || "Uploaded"}</span>
+    );
+
+  const rowActions = (a: SchoolActivity) => (
+    <div className="cell-actions">
+      <button
+        className="cell-detail"
+        type="button"
+        onClick={() => {
+          setError("");
+          setEditing({
+            id: a.id,
+            title: a.title,
+            date: a.activityDate,
+            hours: String(a.hours),
+            proofPath: a.proofPath,
+            file: null,
+          });
+        }}
+      >
+        Edit
+      </button>
+      <button className="cell-detail danger" type="button" onClick={() => setDel(a)}>
+        Delete
+      </button>
+    </div>
+  );
+
   return (
     <>
       <div className="card">
@@ -267,65 +301,46 @@ export default function StudentActivities() {
             hint="Add your first school activity above. It will appear here right away."
           />
         ) : (
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Activity</th>
-                  <th>Hours</th>
-                  <th>Proof</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {mine.map((a) => (
-                  <tr key={a.id}>
-                    <td>{formatDate(a.activityDate)}</td>
-                    <td>{a.title}</td>
-                    <td>{round2(a.hours)}</td>
-                    <td>
-                      {a.proof ? (
-                        <a href={a.proof} target="_blank" rel="noreferrer">
-                          {/\.pdf$/i.test(a.proofPath) ? "Open PDF" : "View photo"}
-                        </a>
-                      ) : (
-                        <span className="muted">{a.proofName || "Uploaded"}</span>
-                      )}
-                    </td>
-                    <td>
-                      <div className="cell-actions">
-                        <button
-                          className="cell-detail"
-                          type="button"
-                          onClick={() => {
-                            setError("");
-                            setEditing({
-                              id: a.id,
-                              title: a.title,
-                              date: a.activityDate,
-                              hours: String(a.hours),
-                              proofPath: a.proofPath,
-                              file: null,
-                            });
-                          }}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          className="cell-detail danger"
-                          type="button"
-                          onClick={() => setDel(a)}
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </td>
+          <>
+            <div className="table-scroll">
+              <table className="records-table">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Activity</th>
+                    <th>Hours</th>
+                    <th>Proof</th>
+                    <th></th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {mine.map((a) => (
+                    <tr key={a.id}>
+                      <td>{formatDate(a.activityDate)}</td>
+                      <td>{a.title}</td>
+                      <td>{round2(a.hours)}</td>
+                      <td>{proofLink(a)}</td>
+                      <td>{rowActions(a)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <ul className="record-cards">
+              {mine.map((a) => (
+                <li className="record-card" key={a.id}>
+                  <div className="record-card-top">
+                    <strong>{a.title}</strong>
+                    <span className="record-hours">{round2(a.hours)} hrs</span>
+                  </div>
+                  <div className="record-meta">{formatDate(a.activityDate)}</div>
+                  <div className="record-meta">Proof: {proofLink(a)}</div>
+                  {rowActions(a)}
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </div>
 

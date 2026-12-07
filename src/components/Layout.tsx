@@ -1,6 +1,8 @@
 import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { NavLink, Outlet, Link, useLocation, useNavigate } from "react-router-dom";
-import { getLastActive, markActive } from "../lib/storage";
+import type { ReactNode } from "react";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { getLastActive, markActive, load } from "../lib/storage";
+import type { Student } from "../lib/storage";
 import { getCurrentAccount, logout } from "../lib/auth";
 import { getLastHydratedAt, reloadData } from "../lib/db";
 import { toast } from "../lib/toast";
@@ -105,6 +107,137 @@ function SyncButton({
   );
 }
 
+/** Round account button in the top bar. Opens a small menu with who is logged in and Log out. */
+function AccountMenu({ name, role, onLogout }: { name: string; role: string; onLogout: () => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("touchstart", away, { passive: true });
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("touchstart", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+
+  return (
+    <div className="nav-account" ref={box}>
+      <button
+        type="button"
+        className="nav-account-btn"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="Account menu"
+        onClick={() => setOpen((o) => !o)}
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="8.5" r="3.6" />
+          <path d="M4.8 20c.9-3.6 3.7-5.4 7.2-5.4s6.3 1.8 7.2 5.4" />
+        </svg>
+      </button>
+      {open && (
+        <div className="nav-account-menu" role="menu">
+          <div className="nav-account-who">
+            <strong>{name}</strong>
+            <span>{role}</span>
+          </div>
+          <button
+            type="button"
+            role="menuitem"
+            className="nav-account-logout"
+            onClick={() => {
+              setOpen(false);
+              onLogout();
+            }}
+          >
+            Log out
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Icons and short names for the phone's bottom bar (students). */
+const TAB_LABEL: Record<string, string> = {
+  home: "Home",
+  dtr: "DTR",
+  activities: "Activities",
+  report: "Reports",
+  application: "Form",
+  mou: "MOU",
+};
+function TabIcon({ name }: { name: string }) {
+  const paths: Record<string, ReactNode> = {
+    home: (
+      <>
+        <path d="M3 11.5 12 4l9 7.5" />
+        <path d="M5.5 10v9.5h13V10" />
+        <path d="M10 19.5v-5h4v5" />
+      </>
+    ),
+    dtr: (
+      <>
+        <circle cx="12" cy="12" r="8.5" />
+        <path d="M12 7.5V12l3 2" />
+      </>
+    ),
+    activities: <path d="m12 3.8 2.5 5.1 5.6.8-4.05 3.95.95 5.55L12 16.5l-5 2.7.95-5.55L3.9 9.7l5.6-.8z" />,
+    report: (
+      <>
+        <path d="M7 3.5h7l4 4V20.5H7z" />
+        <path d="M14 3.5V8h4" />
+        <path d="M9.5 12.5h5M9.5 16h5" />
+      </>
+    ),
+    application: (
+      <>
+        <rect x="6" y="5" width="12" height="15.5" rx="2" />
+        <path d="M9.5 5V3.8h5V5" />
+        <path d="M9.5 11h5M9.5 14.5h5" />
+      </>
+    ),
+    mou: (
+      <>
+        <path d="M7 3.5h7l4 4V20.5H7z" />
+        <path d="M14 3.5V8h4" />
+        <path d="m9.5 14.5 2 2 3.5-4" />
+      </>
+    ),
+  };
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {paths[name] ?? <circle cx="12" cy="12" r="8" />}
+    </svg>
+  );
+}
+
 export default function Layout({ title, links }: Props) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -177,6 +310,21 @@ export default function Layout({ title, links }: Props) {
     window.addEventListener("keydown", onFindKey, { capture: true });
     return () => window.removeEventListener("keydown", onFindKey, { capture: true });
   }, [canSearch]);
+
+  // Students get a bottom tab bar on phones. Tell the page so it leaves room for it.
+  const isStudent = title === "Student";
+  useEffect(() => {
+    document.documentElement.classList.toggle("has-tabbar", isStudent);
+    return () => document.documentElement.classList.remove("has-tabbar");
+  }, [isStudent]);
+
+  const account = getCurrentAccount();
+  const accountName =
+    (account?.studentId
+      ? load<Student[]>("ojt_students", []).find((s) => s.id === account.studentId)?.name
+      : undefined) ??
+    account?.username ??
+    title;
 
   // Tell the CSS how tall the navbar is, so sticky section tabs sit right under it.
   const navRef = useRef<HTMLElement>(null);
@@ -272,7 +420,12 @@ export default function Layout({ title, links }: Props) {
 
   return (
     <>
-      <nav ref={navRef} className={canSearch ? "nav nav-has-search no-print" : "nav no-print"}>
+      <nav
+        ref={navRef}
+        className={
+          "nav no-print" + (canSearch ? " nav-has-search" : "") + (isStudent ? " nav-student" : "")
+        }
+      >
         <strong className="nav-brand">
           <span className="nav-brand-name">{BRAND.name}</span>
           <span className="nav-role">{title}</span>
@@ -314,17 +467,23 @@ export default function Layout({ title, links }: Props) {
             <kbd className="nav-search-key">{searchKey}</kbd>
           </button>
         )}
-        <Link
-          to="/"
-          className="nav-exit"
-          onClick={(e) => {
-            e.preventDefault(); // ask first, so a stray tap does not log you out
-            setConfirmLogout(true);
-          }}
-        >
-          Logout
-        </Link>
+        {/* Log out lives in this menu and asks first, so a stray tap does not log you out. */}
+        <AccountMenu name={accountName} role={title} onLogout={() => setConfirmLogout(true)} />
       </nav>
+
+      {isStudent && (
+        <nav className="tabbar no-print" aria-label="Student pages">
+          {links.map((l) => {
+            const key = l.to.split("/").pop() ?? "";
+            return (
+              <NavLink key={l.to} to={l.to} end onClick={scrollToTop}>
+                <TabIcon name={key} />
+                <span>{TAB_LABEL[key] ?? l.label}</span>
+              </NavLink>
+            );
+          })}
+        </nav>
+      )}
       <main className={wide ? "container wide" : "container"}>
         {/* Each page loads when it is first opened, so the navbar stays and only this part shows "Loading". */}
         <Suspense
