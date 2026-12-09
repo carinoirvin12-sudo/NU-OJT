@@ -61,6 +61,8 @@ export default function StudentActivities() {
   const counted = countedHours(mine);
   const pct = Math.min(100, (counted / ACTIVITY_REQUIRED_HOURS) * 100);
   const done = counted >= ACTIVITY_REQUIRED_HOURS;
+  // 350 OJT hours is the standard each term; fall back to it when a student has none set.
+  const requiredOjt = student?.requiredHours && student.requiredHours > 0 ? student.requiredHours : 350;
 
   const dirty = !!(title.trim() || date || hours || file || editing);
   useDirty("student-activities-form", dirty);
@@ -229,11 +231,11 @@ export default function StudentActivities() {
           <div className="stat">
             <div className="stat-label">Total requirement</div>
             <div className="stat-value">
-              400<span className="stat-of"> hrs</span>
+              {requiredOjt + ACTIVITY_REQUIRED_HOURS}
+              <span className="stat-of"> hrs</span>
             </div>
             <div className="stat-sub">
-              {student?.requiredHours ?? 350} OJT + {ACTIVITY_REQUIRED_HOURS} school activities.
-              Tracked separately.
+              {requiredOjt} OJT + {ACTIVITY_REQUIRED_HOURS} school activities. Tracked separately.
             </div>
           </div>
         </div>

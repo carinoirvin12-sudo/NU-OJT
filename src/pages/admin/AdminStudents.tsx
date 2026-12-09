@@ -32,7 +32,7 @@ const empty = {
   studentNo: "",
   company: "",
   section: "",
-  requiredHours: "",
+  requiredHours: "350",
 };
 const SECTIONS = ["ITE401", "ITE402", "ITE403"];
 
