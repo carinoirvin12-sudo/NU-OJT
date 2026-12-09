@@ -2,14 +2,32 @@ import { supabase } from "./supabase";
 
 /*
  * School activities are entered by the student with a proof photo/PDF.
- * Hours count toward the 50 required (capped at 50) and never mix with DTR hours.
+ * Each term needs 50 school-activity hours (capped at 50 per term) and they never
+ * mix with DTR hours. A student doing 2 terms (700 OJT hours) needs 100.
  */
 
 export const ACT_KEY = "ojt_school_activities";
 export const ACTIVITY_BUCKET = "activity-proofs";
 
-/** Every student needs this many school-activity hours. Fixed for the whole batch. */
+/** OJT hours in one term. Used to work out how many terms a student is doing. */
+export const OJT_HOURS_PER_TERM = 350;
+
+/** School-activity hours required in one term (capped at this per term). */
 export const ACTIVITY_REQUIRED_HOURS = 50;
+
+/**
+ * How many terms a student is enrolled in, based on their OJT requirement.
+ * 350 -> 1 term, 700 -> 2 terms. Falls back to 1 when nothing is set.
+ */
+export function termCount(requiredOjtHours: number): number {
+  const terms = Math.round((Number(requiredOjtHours) || 0) / OJT_HOURS_PER_TERM);
+  return Math.max(1, terms);
+}
+
+/** Total school-activity hours a student needs: 50 per term. */
+export function activityRequirement(requiredOjtHours: number): number {
+  return ACTIVITY_REQUIRED_HOURS * termCount(requiredOjtHours);
+}
 
 export type SchoolActivity = {
   id: string;
@@ -29,9 +47,12 @@ export function totalHours(list: SchoolActivity[]): number {
   return list.reduce((sum, a) => sum + (Number(a.hours) || 0), 0);
 }
 
-/** Hours that count toward the requirement (capped at 50). */
-export function countedHours(list: SchoolActivity[]): number {
-  return Math.min(ACTIVITY_REQUIRED_HOURS, totalHours(list));
+/** Hours that count toward the requirement (capped at the student's total, 50 per term). */
+export function countedHours(
+  list: SchoolActivity[],
+  cap = ACTIVITY_REQUIRED_HOURS
+): number {
+  return Math.min(cap, totalHours(list));
 }
 
 export function isImageProof(a: SchoolActivity): boolean {

@@ -17,7 +17,7 @@ import EmptyState from "../../components/EmptyState";
 import PrintHeader from "../../components/PrintHeader";
 import { EVAL_KEY, evalInfo, evalLabel, evalDate, crossingWeek } from "../../lib/evaluation";
 import type { Evaluation } from "../../lib/evaluation";
-import { ACT_KEY, ACTIVITY_REQUIRED_HOURS, countedHours } from "../../lib/activities";
+import { ACT_KEY, activityRequirement, countedHours } from "../../lib/activities";
 import type { SchoolActivity } from "../../lib/activities";
 
 const WEEKS_KEY = "ojt_report_weeks"; // week columns the admin added (shared with Weekly Reports)
@@ -149,10 +149,11 @@ export default function AdminDTR() {
   const hoursOf = (id: string) => recordsOf(id).reduce((sum, r) => sum + r.totalHours, 0);
   const isDone = (s: Student) => s.requiredHours > 0 && hoursOf(s.id) >= s.requiredHours;
 
-  // School activities are a separate bucket: entered hours only, capped at 50.
+  // School activities are a separate bucket: entered hours only, capped at 50 per term.
   const activities = load<SchoolActivity[]>(ACT_KEY, []);
   const actOf = (id: string) => activities.filter((a) => a.studentId === id);
-  const actHoursOf = (id: string) => countedHours(actOf(id));
+  const actRequiredOf = (s: Student) => activityRequirement(s.requiredHours);
+  const actHoursOf = (s: Student) => countedHours(actOf(s.id), actRequiredOf(s));
 
   // Filter by status, then sort (the default keeps the Excel order).
   const byStatus = searched.filter((s) => {
@@ -175,8 +176,8 @@ export default function AdminDTR() {
   // Totals row (of the students currently shown)
   const sumTotal = rows.reduce((sum, s) => sum + hoursOf(s.id), 0);
   const sumRequired = rows.reduce((sum, s) => sum + s.requiredHours, 0);
-  const sumActivities = rows.reduce((sum, s) => sum + actHoursOf(s.id), 0);
-  const sumActivitiesRequired = rows.length * ACTIVITY_REQUIRED_HOURS;
+  const sumActivities = rows.reduce((sum, s) => sum + actHoursOf(s), 0);
+  const sumActivitiesRequired = rows.reduce((sum, s) => sum + actRequiredOf(s), 0);
   const weekSums = Array.from({ length: maxWeeks }, (_, i) =>
     rows.reduce((sum, s) => sum + (slotsOf(s.id)[i]?.totalHours ?? 0), 0)
   );
@@ -986,19 +987,19 @@ export default function AdminDTR() {
                     <td>{s.studentNo}</td>
                     <td className="dtr-total">
                       <div>
-                        {round2(actHoursOf(s.id))} / {ACTIVITY_REQUIRED_HOURS} hrs
+                        {round2(actHoursOf(s))} / {actRequiredOf(s)} hrs
                       </div>
                       <div className="dtr-progress" aria-hidden="true">
                         <div
                           className={
-                            actHoursOf(s.id) >= ACTIVITY_REQUIRED_HOURS
+                            actHoursOf(s) >= actRequiredOf(s)
                               ? "dtr-progress-bar done"
                               : "dtr-progress-bar"
                           }
                           style={{
                             width: `${Math.min(
                               100,
-                              (actHoursOf(s.id) / ACTIVITY_REQUIRED_HOURS) * 100
+                              (actHoursOf(s) / actRequiredOf(s)) * 100
                             )}%`,
                           }}
                         />

@@ -2,7 +2,13 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { formatDate, load, save } from "../../lib/storage";
 import type { Student } from "../../lib/storage";
-import { ACT_KEY, ACTIVITY_REQUIRED_HOURS, countedHours, deleteProof } from "../../lib/activities";
+import {
+  ACT_KEY,
+  ACTIVITY_REQUIRED_HOURS,
+  activityRequirement,
+  countedHours,
+  deleteProof,
+} from "../../lib/activities";
 import type { SchoolActivity } from "../../lib/activities";
 import { useDataVersion } from "../../lib/useDataVersion";
 import { useSection } from "../../lib/useSection";
@@ -74,7 +80,13 @@ export default function AdminActivities() {
     const all = load<SchoolActivity[]>(ACT_KEY, []);
     const map = new Map<string, number>();
     for (const s of students) {
-      map.set(s.id, countedHours(all.filter((a) => a.studentId === s.id)));
+      map.set(
+        s.id,
+        countedHours(
+          all.filter((a) => a.studentId === s.id),
+          activityRequirement(s.requiredHours)
+        )
+      );
     }
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -125,9 +137,10 @@ export default function AdminActivities() {
           <h1>School Activities</h1>
         </div>
         <p className="muted" style={{ marginTop: 0 }}>
-          Students enter their activities and hours, with proof. Hours count toward the fixed{" "}
-          {ACTIVITY_REQUIRED_HOURS}-hour requirement (capped at {ACTIVITY_REQUIRED_HOURS}). These
-          hours are separate from DTR hours and do not affect evaluation milestones.
+          Students enter their activities and hours, with proof. Each term needs{" "}
+          {ACTIVITY_REQUIRED_HOURS} school-activity hours (capped at {ACTIVITY_REQUIRED_HOURS} per
+          term), so a 2-term student needs {ACTIVITY_REQUIRED_HOURS * 2}. These hours are separate
+          from DTR hours and do not affect evaluation milestones.
         </p>
 
         <div className="stats">
@@ -145,12 +158,12 @@ export default function AdminActivities() {
             <div className="stat-sub">total entered (before 50-hr cap)</div>
           </div>
           <div className="stat">
-            <div className="stat-label">Required per student</div>
+            <div className="stat-label">Required per term</div>
             <div className="stat-value">
               {ACTIVITY_REQUIRED_HOURS}
               <span className="stat-of"> hrs</span>
             </div>
-            <div className="stat-sub">fixed for everyone</div>
+            <div className="stat-sub">2-term students need {ACTIVITY_REQUIRED_HOURS * 2}</div>
           </div>
         </div>
 
@@ -208,7 +221,8 @@ export default function AdminActivities() {
                           {student.studentNo} | {sectionOf(student)}
                         </div>
                         <div className="muted">
-                          {round2(countedByStudent.get(student.id) ?? 0)} / {ACTIVITY_REQUIRED_HOURS} hrs counted
+                          {round2(countedByStudent.get(student.id) ?? 0)} /{" "}
+                          {activityRequirement(student.requiredHours)} hrs counted
                         </div>
                       </td>
                       <td>{a.title}</td>

@@ -4,7 +4,7 @@ import type { Student } from "../../lib/storage";
 import { getCurrentAccount } from "../../lib/auth";
 import {
   ACT_KEY,
-  ACTIVITY_REQUIRED_HOURS,
+  activityRequirement,
   countedHours,
   deleteProof,
   prepareProof,
@@ -58,11 +58,13 @@ export default function StudentActivities() {
       );
   }, [studentId, version, tick]);
 
-  const counted = countedHours(mine);
-  const pct = Math.min(100, (counted / ACTIVITY_REQUIRED_HOURS) * 100);
-  const done = counted >= ACTIVITY_REQUIRED_HOURS;
   // 350 OJT hours is the standard each term; fall back to it when a student has none set.
   const requiredOjt = student?.requiredHours && student.requiredHours > 0 ? student.requiredHours : 350;
+  // 50 school-activity hours per term, so a 2-term student (700 OJT hrs) needs 100.
+  const actRequired = activityRequirement(requiredOjt);
+  const counted = countedHours(mine, actRequired);
+  const pct = Math.min(100, (counted / actRequired) * 100);
+  const done = counted >= actRequired;
 
   const dirty = !!(title.trim() || date || hours || file || editing);
   useDirty("student-activities-form", dirty);
@@ -216,7 +218,7 @@ export default function StudentActivities() {
             <div className="stat-label">School activity hours</div>
             <div className="stat-value">
               {round2(counted)}
-              <span className="stat-of"> / {ACTIVITY_REQUIRED_HOURS}</span>
+              <span className="stat-of"> / {actRequired}</span>
             </div>
             <div className="progress progress-sm" aria-hidden="true">
               <div
@@ -225,17 +227,17 @@ export default function StudentActivities() {
               />
             </div>
             <div className="stat-sub">
-              {done ? "Requirement completed." : "Hours are counted up to 50."}
+              {done ? "Requirement completed." : `Hours are counted up to ${actRequired}.`}
             </div>
           </div>
           <div className="stat">
             <div className="stat-label">Total requirement</div>
             <div className="stat-value">
-              {requiredOjt + ACTIVITY_REQUIRED_HOURS}
+              {requiredOjt + actRequired}
               <span className="stat-of"> hrs</span>
             </div>
             <div className="stat-sub">
-              {requiredOjt} OJT + {ACTIVITY_REQUIRED_HOURS} school activities. Tracked separately.
+              {requiredOjt} OJT + {actRequired} school activities. Tracked separately.
             </div>
           </div>
         </div>
@@ -285,8 +287,8 @@ export default function StudentActivities() {
             />
           </label>
           <p className="muted" style={{ marginTop: 0 }}>
-            Photos are resized automatically. Only up to {ACTIVITY_REQUIRED_HOURS} hours total will
-            count toward the requirement.
+            Photos are resized automatically. Only up to {actRequired} hours total will count toward
+            the requirement.
           </p>
           {error && <p className="error">{error}</p>}
           <button className="btn-add" type="submit" disabled={busy}>

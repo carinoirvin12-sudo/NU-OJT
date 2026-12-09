@@ -5,7 +5,7 @@ import { getCurrentAccount } from "../../lib/auth";
 import { EVAL_KEY, crossingWeek, evalDate } from "../../lib/evaluation";
 import type { Evaluation } from "../../lib/evaluation";
 import { useDataVersion } from "../../lib/useDataVersion";
-import { ACT_KEY, ACTIVITY_REQUIRED_HOURS, countedHours } from "../../lib/activities";
+import { ACT_KEY, activityRequirement, countedHours } from "../../lib/activities";
 import type { SchoolActivity } from "../../lib/activities";
 import EmptyState from "../../components/EmptyState";
 
@@ -24,11 +24,11 @@ export default function StudentDTR() {
   const myActivities = load<SchoolActivity[]>(ACT_KEY, []).filter(
     (a) => a.studentId === studentId
   );
-  const activityHours = countedHours(myActivities);
-  const activityPct = Math.min(100, (activityHours / ACTIVITY_REQUIRED_HOURS) * 100);
-  const activityDone = activityHours >= ACTIVITY_REQUIRED_HOURS;
-
   const required = student?.requiredHours ?? 0;
+  const actRequired = activityRequirement(required);
+  const activityHours = countedHours(myActivities, actRequired);
+  const activityPct = Math.min(100, (activityHours / actRequired) * 100);
+  const activityDone = activityHours >= actRequired;
   const remaining = Math.max(required - total, 0);
   const pct = required > 0 ? Math.min(100, (total / required) * 100) : 0;
   const done = required > 0 && total >= required;
@@ -112,7 +112,7 @@ export default function StudentDTR() {
           <div className="stat-label">School activities</div>
           <div className="stat-value">
             {round2(activityHours)}
-            <span className="stat-of"> / {ACTIVITY_REQUIRED_HOURS}</span>
+            <span className="stat-of"> / {actRequired}</span>
           </div>
           <div className="progress progress-sm" aria-hidden="true">
             <div
@@ -126,8 +126,8 @@ export default function StudentDTR() {
         </div>
       </div>
       <p className="muted">
-        Total requirement: {required > 0 ? required : 350} OJT + {ACTIVITY_REQUIRED_HOURS} school
-        activities. The two are tracked separately and are not added together.
+        Total requirement: {required > 0 ? required : 350} OJT + {actRequired} school activities. The
+        two are tracked separately and are not added together.
       </p>
 
       {myEvals.length > 0 && (

@@ -7,7 +7,7 @@ import type { Evaluation } from "../../lib/evaluation";
 import { APP_KEY } from "../../lib/application";
 import type { Application } from "../../lib/application";
 import { loadMou, mouOf, mouChip } from "../../lib/mou";
-import { ACT_KEY, ACTIVITY_REQUIRED_HOURS, countedHours } from "../../lib/activities";
+import { ACT_KEY, activityRequirement, countedHours } from "../../lib/activities";
 import type { SchoolActivity } from "../../lib/activities";
 import { useDataVersion } from "../../lib/useDataVersion";
 import EmptyState from "../../components/EmptyState";
@@ -77,7 +77,8 @@ export default function StudentHome() {
   const myActivities = load<SchoolActivity[]>(ACT_KEY, []).filter(
     (a) => a.studentId === studentId
   );
-  const actHours = countedHours(myActivities);
+  const actRequired = activityRequirement(required);
+  const actHours = countedHours(myActivities, actRequired);
 
   const name = firstName(student.name);
   const meta = [student.studentNo, student.section, student.company].filter(Boolean).join(" | ");
@@ -149,7 +150,7 @@ export default function StudentHome() {
         <Link to="/student/activities" className="home-card">
           <span className="home-card-label">School activities</span>
           <span className="home-card-value">
-            {round2(actHours)} / {ACTIVITY_REQUIRED_HOURS}
+            {round2(actHours)} / {actRequired}
           </span>
           <span className="home-card-sub">hrs counted</span>
         </Link>
