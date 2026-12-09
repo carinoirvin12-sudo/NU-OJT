@@ -71,14 +71,6 @@ export function countedHoursAcrossTerms(list: SchoolActivity[], terms: number): 
   return total;
 }
 
-/** Hours that count toward a single bucket (kept for one-term callers). */
-export function countedHours(
-  list: SchoolActivity[],
-  cap = ACTIVITY_REQUIRED_HOURS
-): number {
-  return Math.min(cap, totalHours(list));
-}
-
 /** Splits a cumulative total into per-term buckets of `perTerm` (used for OJT hours). */
 export function perTermBreakdown(total: number, perTerm: number, terms: number): number[] {
   return Array.from({ length: Math.max(1, terms) }, (_, i) =>
