@@ -1,13 +1,19 @@
 import { useMemo, useRef, useState } from "react";
 import { formatDate, load, save } from "../../lib/storage";
-import type { Student } from "../../lib/storage";
+import type { DtrRecord, Student } from "../../lib/storage";
 import { getCurrentAccount } from "../../lib/auth";
 import {
   ACT_KEY,
+  ACTIVITY_REQUIRED_HOURS,
+  OJT_HOURS_PER_TERM,
   activityRequirement,
-  countedHours,
+  countedHoursAcrossTerms,
+  countedInTerm,
   deleteProof,
+  perTermBreakdown,
   prepareProof,
+  termCount,
+  termOf,
   uploadProof,
 } from "../../lib/activities";
 import type { SchoolActivity } from "../../lib/activities";
@@ -33,11 +39,13 @@ export default function StudentActivities() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
+  const [activeTerm, setActiveTerm] = useState(1);
   const [editing, setEditing] = useState<{
     id: string;
     title: string;
     date: string;
     hours: string;
+    term: number;
     proofPath: string;
     file: File | null;
   } | null>(null);
@@ -59,12 +67,27 @@ export default function StudentActivities() {
   }, [studentId, version, tick]);
 
   // 350 OJT hours is the standard each term; fall back to it when a student has none set.
-  const requiredOjt = student?.requiredHours && student.requiredHours > 0 ? student.requiredHours : 350;
-  // 50 school-activity hours per term, so a 2-term student (700 OJT hrs) needs 100.
-  const actRequired = activityRequirement(requiredOjt);
-  const counted = countedHours(mine, actRequired);
-  const pct = Math.min(100, (counted / actRequired) * 100);
-  const done = counted >= actRequired;
+  const requiredOjt =
+    student?.requiredHours && student.requiredHours > 0 ? student.requiredHours : OJT_HOURS_PER_TERM;
+  const terms = termCount(requiredOjt);
+  const termList = Array.from({ length: terms }, (_, i) => i + 1);
+  const currentTerm = Math.min(Math.max(activeTerm, 1), terms);
+
+  // OJT hours are split into terms in order (first 350 = Term 1, next 350 = Term 2).
+  const totalOjt = load<DtrRecord[]>("ojt_dtr_records", [])
+    .filter((r) => r.studentId === studentId)
+    .reduce((sum, r) => sum + r.totalHours, 0);
+  const ojtByTerm = perTermBreakdown(totalOjt, OJT_HOURS_PER_TERM, terms);
+  const ojtThisTerm = ojtByTerm[currentTerm - 1] ?? 0;
+  const ojtDoneThisTerm = ojtThisTerm >= OJT_HOURS_PER_TERM;
+
+  // School activities are tagged by term, so each term has its own 0 / 50.
+  const countedThisTerm = countedInTerm(mine, currentTerm);
+  const pct = Math.min(100, (countedThisTerm / ACTIVITY_REQUIRED_HOURS) * 100);
+  const done = countedThisTerm >= ACTIVITY_REQUIRED_HOURS;
+  const actRequired = activityRequirement(requiredOjt); // 50 per term
+  const countedAll = countedHoursAcrossTerms(mine, terms);
+  const mineThisTerm = mine.filter((a) => termOf(a) === currentTerm);
 
   const dirty = !!(title.trim() || date || hours || file || editing);
   useDirty("student-activities-form", dirty);
@@ -99,6 +122,7 @@ export default function StudentActivities() {
         title: cleanTitle,
         activityDate: date,
         hours: round2(hrs),
+        term: currentTerm,
         proofPath: uploaded.path,
         proofName: prepared.name,
         proof: uploaded.url,
@@ -146,6 +170,7 @@ export default function StudentActivities() {
               title: cleanTitle,
               activityDate: editing.date,
               hours: round2(hrs),
+              term: editing.term,
               proofPath: uploaded?.path ?? a.proofPath,
               proofName: uploaded ? proofName : a.proofName,
               proof: uploaded?.url ?? a.proof,
@@ -195,6 +220,7 @@ export default function StudentActivities() {
             title: a.title,
             date: a.activityDate,
             hours: String(a.hours),
+            term: termOf(a),
             proofPath: a.proofPath,
             file: null,
           });
@@ -213,12 +239,29 @@ export default function StudentActivities() {
       <div className="card">
         <h1>School Activities</h1>
 
+        {terms > 1 && (
+          <div className="pager section-tabs">
+            {termList.map((t) => (
+              <button
+                key={t}
+                type="button"
+                className={t === currentTerm ? "active" : ""}
+                onClick={() => setActiveTerm(t)}
+              >
+                Term {t}
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="stats">
           <div className="stat">
-            <div className="stat-label">School activity hours</div>
+            <div className="stat-label">
+              {terms > 1 ? `Term ${currentTerm} school activity hours` : "School activity hours"}
+            </div>
             <div className="stat-value">
-              {round2(counted)}
-              <span className="stat-of"> / {actRequired}</span>
+              {round2(countedThisTerm)}
+              <span className="stat-of"> / {ACTIVITY_REQUIRED_HOURS}</span>
             </div>
             <div className="progress progress-sm" aria-hidden="true">
               <div
@@ -227,17 +270,42 @@ export default function StudentActivities() {
               />
             </div>
             <div className="stat-sub">
-              {done ? "Requirement completed." : `Hours are counted up to ${actRequired}.`}
+              {done
+                ? "Requirement completed."
+                : `Hours are counted up to ${ACTIVITY_REQUIRED_HOURS} for this term.`}
             </div>
           </div>
           <div className="stat">
-            <div className="stat-label">Total requirement</div>
+            <div className="stat-label">
+              {terms > 1 ? `Term ${currentTerm} OJT hours` : "OJT hours"}
+            </div>
+            <div className="stat-value">
+              {round2(ojtThisTerm)}
+              <span className="stat-of"> / {OJT_HOURS_PER_TERM}</span>
+            </div>
+            <div className="progress progress-sm" aria-hidden="true">
+              <div
+                className={ojtDoneThisTerm ? "progress-bar done" : "progress-bar"}
+                style={{
+                  width: `${Math.min(100, (ojtThisTerm / OJT_HOURS_PER_TERM) * 100)}%`,
+                }}
+              />
+            </div>
+            <div className="stat-sub">
+              {terms > 1
+                ? `${round2(totalOjt)} / ${requiredOjt} OJT hrs overall.`
+                : `Required OJT hours for the term.`}
+            </div>
+          </div>
+          <div className="stat">
+            <div className="stat-label">Overall requirement</div>
             <div className="stat-value">
               {requiredOjt + actRequired}
               <span className="stat-of"> hrs</span>
             </div>
             <div className="stat-sub">
-              {requiredOjt} OJT + {actRequired} school activities. Tracked separately.
+              {ACTIVITY_REQUIRED_HOURS} school activities / term · {round2(countedAll)} of{" "}
+              {actRequired} counted. Tracked separately from OJT.
             </div>
           </div>
         </div>
@@ -287,8 +355,9 @@ export default function StudentActivities() {
             />
           </label>
           <p className="muted" style={{ marginTop: 0 }}>
-            Photos are resized automatically. Only up to {actRequired} hours total will count toward
-            the requirement.
+            Photos are resized automatically. This activity is saved under{" "}
+            <strong>Term {currentTerm}</strong>. Only up to {ACTIVITY_REQUIRED_HOURS} hours per term
+            will count toward the requirement.
           </p>
           {error && <p className="error">{error}</p>}
           <button className="btn-add" type="submit" disabled={busy}>
@@ -298,10 +367,10 @@ export default function StudentActivities() {
       </div>
 
       <div className="card">
-        <h2>My activities</h2>
-        {mine.length === 0 ? (
+        <h2>{terms > 1 ? `My activities — Term ${currentTerm}` : "My activities"}</h2>
+        {mineThisTerm.length === 0 ? (
           <EmptyState
-            title="No activities yet"
+            title={terms > 1 ? `No activities in Term ${currentTerm} yet` : "No activities yet"}
             hint="Add your first school activity above. It will appear here right away."
           />
         ) : (
@@ -318,7 +387,7 @@ export default function StudentActivities() {
                   </tr>
                 </thead>
                 <tbody>
-                  {mine.map((a) => (
+                  {mineThisTerm.map((a) => (
                     <tr key={a.id}>
                       <td>{formatDate(a.activityDate)}</td>
                       <td>{a.title}</td>
@@ -332,7 +401,7 @@ export default function StudentActivities() {
             </div>
 
             <ul className="record-cards">
-              {mine.map((a) => (
+              {mineThisTerm.map((a) => (
                 <li className="record-card" key={a.id}>
                   <div className="record-card-top">
                     <strong>{a.title}</strong>
@@ -345,6 +414,11 @@ export default function StudentActivities() {
               ))}
             </ul>
           </>
+        )}
+        {terms > 1 && mineThisTerm.length === 0 && mine.length > 0 && (
+          <p className="muted">
+            You have activities in other terms. Use the Term 1 / Term 2 buttons above to view them.
+          </p>
         )}
       </div>
 
@@ -391,6 +465,22 @@ export default function StudentActivities() {
               onChange={(e) => setEditing({ ...editing, hours: e.target.value })}
             />
           </label>
+          {terms > 1 && (
+            <label className="block-label">
+              Term
+              <select
+                className="input"
+                value={editing.term}
+                onChange={(e) => setEditing({ ...editing, term: Number(e.target.value) })}
+              >
+                {termList.map((t) => (
+                  <option key={t} value={t}>
+                    Term {t}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="block-label">
             {editing.file ? `New proof: ${editing.file.name}` : "Replace proof (optional)"}
             <input

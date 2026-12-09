@@ -7,7 +7,12 @@ import type { Evaluation } from "../../lib/evaluation";
 import { APP_KEY } from "../../lib/application";
 import type { Application } from "../../lib/application";
 import { loadMou, mouOf, mouChip } from "../../lib/mou";
-import { ACT_KEY, activityRequirement, countedHours } from "../../lib/activities";
+import {
+  ACT_KEY,
+  activityRequirement,
+  countedHoursAcrossTerms,
+  termCount,
+} from "../../lib/activities";
 import type { SchoolActivity } from "../../lib/activities";
 import { useDataVersion } from "../../lib/useDataVersion";
 import EmptyState from "../../components/EmptyState";
@@ -78,7 +83,7 @@ export default function StudentHome() {
     (a) => a.studentId === studentId
   );
   const actRequired = activityRequirement(required);
-  const actHours = countedHours(myActivities, actRequired);
+  const actHours = countedHoursAcrossTerms(myActivities, termCount(required));
 
   const name = firstName(student.name);
   const meta = [student.studentNo, student.section, student.company].filter(Boolean).join(" | ");

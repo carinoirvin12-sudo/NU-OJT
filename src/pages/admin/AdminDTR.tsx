@@ -17,7 +17,12 @@ import EmptyState from "../../components/EmptyState";
 import PrintHeader from "../../components/PrintHeader";
 import { EVAL_KEY, evalInfo, evalLabel, evalDate, crossingWeek } from "../../lib/evaluation";
 import type { Evaluation } from "../../lib/evaluation";
-import { ACT_KEY, activityRequirement, countedHours } from "../../lib/activities";
+import {
+  ACT_KEY,
+  activityRequirement,
+  countedHoursAcrossTerms,
+  termCount,
+} from "../../lib/activities";
 import type { SchoolActivity } from "../../lib/activities";
 
 const WEEKS_KEY = "ojt_report_weeks"; // week columns the admin added (shared with Weekly Reports)
@@ -153,7 +158,8 @@ export default function AdminDTR() {
   const activities = load<SchoolActivity[]>(ACT_KEY, []);
   const actOf = (id: string) => activities.filter((a) => a.studentId === id);
   const actRequiredOf = (s: Student) => activityRequirement(s.requiredHours);
-  const actHoursOf = (s: Student) => countedHours(actOf(s.id), actRequiredOf(s));
+  const actHoursOf = (s: Student) =>
+    countedHoursAcrossTerms(actOf(s.id), termCount(s.requiredHours));
 
   // Filter by status, then sort (the default keeps the Excel order).
   const byStatus = searched.filter((s) => {

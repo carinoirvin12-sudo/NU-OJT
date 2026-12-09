@@ -2,8 +2,8 @@ import { supabase } from "./supabase";
 
 /*
  * School activities are entered by the student with a proof photo/PDF.
- * Each term needs 50 school-activity hours (capped at 50 per term) and they never
- * mix with DTR hours. A student doing 2 terms (700 OJT hours) needs 100.
+ * Each term is its own 350 OJT + 50 school-activity hours. Term 2 starts fresh
+ * while Term 1 stays viewable, and activity hours never mix with DTR hours.
  */
 
 export const ACT_KEY = "ojt_school_activities";
@@ -35,6 +35,8 @@ export type SchoolActivity = {
   title: string;
   activityDate: string; // YYYY-MM-DD
   hours: number;
+  /** Which term this activity belongs to (1-based). Older rows default to Term 1. */
+  term?: number;
   proofPath: string;
   proofName?: string;
   /** Signed URL for the uploaded file. Made at load time; not saved to the database. */
@@ -42,17 +44,46 @@ export type SchoolActivity = {
   submittedOn?: string; // YYYY-MM-DD, from created_at
 };
 
+/** Term number to use for a record that was saved before terms existed. */
+export function termOf(a: SchoolActivity): number {
+  return Number(a.term) > 0 ? Number(a.term) : 1;
+}
+
 /** Total hours entered (before the 50-hour cap). */
 export function totalHours(list: SchoolActivity[]): number {
   return list.reduce((sum, a) => sum + (Number(a.hours) || 0), 0);
 }
 
-/** Hours that count toward the requirement (capped at the student's total, 50 per term). */
+/** Total hours entered in one term (before the cap). */
+export function hoursInTerm(list: SchoolActivity[], term: number): number {
+  return totalHours(list.filter((a) => termOf(a) === term));
+}
+
+/** Hours that count toward one term's requirement (capped at 50 per term). */
+export function countedInTerm(list: SchoolActivity[], term: number): number {
+  return Math.min(ACTIVITY_REQUIRED_HOURS, hoursInTerm(list, term));
+}
+
+/** Hours that count across all terms (each term is capped separately). */
+export function countedHoursAcrossTerms(list: SchoolActivity[], terms: number): number {
+  let total = 0;
+  for (let t = 1; t <= Math.max(1, terms); t++) total += countedInTerm(list, t);
+  return total;
+}
+
+/** Hours that count toward a single bucket (kept for one-term callers). */
 export function countedHours(
   list: SchoolActivity[],
   cap = ACTIVITY_REQUIRED_HOURS
 ): number {
   return Math.min(cap, totalHours(list));
+}
+
+/** Splits a cumulative total into per-term buckets of `perTerm` (used for OJT hours). */
+export function perTermBreakdown(total: number, perTerm: number, terms: number): number[] {
+  return Array.from({ length: Math.max(1, terms) }, (_, i) =>
+    Math.min(Math.max(total - i * perTerm, 0), perTerm)
+  );
 }
 
 export function isImageProof(a: SchoolActivity): boolean {

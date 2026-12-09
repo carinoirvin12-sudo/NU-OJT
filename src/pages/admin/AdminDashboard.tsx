@@ -6,7 +6,12 @@ import { useSection } from "../../lib/useSection";
 import { useDataVersion } from "../../lib/useDataVersion";
 import { EVAL_KEY, evalInfo, evalLabel } from "../../lib/evaluation";
 import type { Evaluation } from "../../lib/evaluation";
-import { ACT_KEY, activityRequirement, countedHours } from "../../lib/activities";
+import {
+  ACT_KEY,
+  activityRequirement,
+  countedHoursAcrossTerms,
+  termCount,
+} from "../../lib/activities";
 import type { SchoolActivity } from "../../lib/activities";
 import EmptyState from "../../components/EmptyState";
 import "./AdminDashboard.css";
@@ -41,9 +46,9 @@ export default function AdminDashboard() {
       const pct = s.requiredHours > 0 ? Math.min(100, (total / s.requiredHours) * 100) : 0;
       const done = s.requiredHours > 0 && total >= s.requiredHours;
       const actRequired = activityRequirement(s.requiredHours);
-      const act = countedHours(
+      const act = countedHoursAcrossTerms(
         activities.filter((a) => a.studentId === s.id),
-        actRequired
+        termCount(s.requiredHours)
       );
       return { s, total, pct, done, act, actRequired, attention: attentionOf(mine) };
     });

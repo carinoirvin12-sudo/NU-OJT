@@ -5,7 +5,14 @@ import { getCurrentAccount } from "../../lib/auth";
 import { EVAL_KEY, crossingWeek, evalDate } from "../../lib/evaluation";
 import type { Evaluation } from "../../lib/evaluation";
 import { useDataVersion } from "../../lib/useDataVersion";
-import { ACT_KEY, activityRequirement, countedHours } from "../../lib/activities";
+import {
+  ACT_KEY,
+  ACTIVITY_REQUIRED_HOURS,
+  OJT_HOURS_PER_TERM,
+  activityRequirement,
+  countedHoursAcrossTerms,
+  termCount,
+} from "../../lib/activities";
 import type { SchoolActivity } from "../../lib/activities";
 import EmptyState from "../../components/EmptyState";
 
@@ -26,7 +33,7 @@ export default function StudentDTR() {
   );
   const required = student?.requiredHours ?? 0;
   const actRequired = activityRequirement(required);
-  const activityHours = countedHours(myActivities, actRequired);
+  const activityHours = countedHoursAcrossTerms(myActivities, termCount(required));
   const activityPct = Math.min(100, (activityHours / actRequired) * 100);
   const activityDone = activityHours >= actRequired;
   const remaining = Math.max(required - total, 0);
@@ -126,8 +133,9 @@ export default function StudentDTR() {
         </div>
       </div>
       <p className="muted">
-        Total requirement: {required > 0 ? required : 350} OJT + {actRequired} school activities. The
-        two are tracked separately and are not added together.
+        Each term needs {OJT_HOURS_PER_TERM} OJT + {ACTIVITY_REQUIRED_HOURS} school-activity hours
+        (400). Overall: {required > 0 ? required : OJT_HOURS_PER_TERM} OJT + {actRequired} school
+        activities. The two are tracked separately and are not added together.
       </p>
 
       {myEvals.length > 0 && (

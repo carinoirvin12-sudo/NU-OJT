@@ -5,9 +5,10 @@ import type { Student } from "../../lib/storage";
 import {
   ACT_KEY,
   ACTIVITY_REQUIRED_HOURS,
-  activityRequirement,
-  countedHours,
+  countedHoursAcrossTerms,
   deleteProof,
+  termCount,
+  termOf,
 } from "../../lib/activities";
 import type { SchoolActivity } from "../../lib/activities";
 import { useDataVersion } from "../../lib/useDataVersion";
@@ -82,9 +83,9 @@ export default function AdminActivities() {
     for (const s of students) {
       map.set(
         s.id,
-        countedHours(
+        countedHoursAcrossTerms(
           all.filter((a) => a.studentId === s.id),
-          activityRequirement(s.requiredHours)
+          termCount(s.requiredHours)
         )
       );
     }
@@ -155,7 +156,7 @@ export default function AdminActivities() {
               {round2(hoursShown)}
               <span className="stat-of"> hrs</span>
             </div>
-            <div className="stat-sub">total entered (before 50-hr cap)</div>
+            <div className="stat-sub">total entered (before per-term cap)</div>
           </div>
           <div className="stat">
             <div className="stat-label">Required per term</div>
@@ -202,6 +203,7 @@ export default function AdminActivities() {
                 <tr>
                   <th>Student</th>
                   <th>Activity</th>
+                  <th>Term</th>
                   <th>Date</th>
                   <th>Hours</th>
                   <th>Proof</th>
@@ -222,10 +224,11 @@ export default function AdminActivities() {
                         </div>
                         <div className="muted">
                           {round2(countedByStudent.get(student.id) ?? 0)} /{" "}
-                          {activityRequirement(student.requiredHours)} hrs counted
+                          {termCount(student.requiredHours) * ACTIVITY_REQUIRED_HOURS} hrs counted
                         </div>
                       </td>
                       <td>{a.title}</td>
+                      <td>Term {termOf(a)}</td>
                       <td>{formatDate(a.activityDate)}</td>
                       <td>{round2(a.hours)}</td>
                       <td>
