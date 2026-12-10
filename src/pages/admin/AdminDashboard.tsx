@@ -65,7 +65,7 @@ export default function AdminDashboard() {
     .sort((a, b) => a.pct - b.pct)
     .slice(0, 5);
 
-  // Students whose hours reached the next evaluation milestone (150, 350 hrs) and are not evaluated yet.
+  // Students whose hours reached the next evaluation milestone (160, 350 hrs) and are not evaluated yet.
   const ready = rows
     .flatMap(({ s, total }) => {
       const info = evalInfo(total, evaluations.filter((e) => e.studentId === s.id));

@@ -67,7 +67,7 @@ export default function AdminDTR() {
   const [reading, setReading] = useState(false);
   // The record waiting for "Remove these hours?" confirmation
   const [delRecId, setDelRecId] = useState<string | null>(null);
-  // Evaluations that were marked as done (150 hrs, 350 hrs, ...)
+  // Evaluations that were marked as done (160 hrs, 350 hrs, ...)
   const [evals, setEvals] = useState<Evaluation[]>(() => load(EVAL_KEY, []));
   const [evalDialog, setEvalDialog] = useState<{
     kind: "mark" | "undo";

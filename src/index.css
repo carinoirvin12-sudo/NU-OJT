@@ -912,7 +912,7 @@ input::-ms-clear { display: none; }
 .attention-summary .tag-warn { margin-left: 0; }
 .attention-sep { color: var(--muted); }
 
-/* ---------- Evaluation milestones (150 hrs, 350 hrs) ---------- */
+/* ---------- Evaluation milestones (160 hrs, 350 hrs) ---------- */
 .dtr-grid td.eval-ready,
 .dtr-grid tbody tr:hover td.eval-ready { background: #d9f2e0; box-shadow: inset 4px 0 0 var(--success); }
 .dtr-grid .eval-line { margin-top: 4px; font-size: 12px; line-height: 1.35; white-space: normal; }

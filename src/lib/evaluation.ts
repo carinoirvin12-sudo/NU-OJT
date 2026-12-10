@@ -4,7 +4,7 @@ import type { DtrRecord } from "./storage";
 export type Evaluation = {
   id: string;
   studentId: string;
-  /** The hours milestone this evaluation was for, e.g. 150 */
+  /** The hours milestone this evaluation was for, e.g. 160 */
   milestone: number;
   /** The week the evaluation happened in (shown in green on the student's DTR) */
   weekNo?: number;
@@ -15,7 +15,7 @@ export type Evaluation = {
 export const EVAL_KEY = "ojt_evaluations";
 
 /** Hours at which a student becomes ready for evaluation. Change or add numbers here. */
-export const EVAL_MILESTONES = [150, 350];
+export const EVAL_MILESTONES = [160, 350];
 
 export type EvalInfo = { done: Evaluation[] } & (
   | { kind: "ready"; milestone: number }
