@@ -88,6 +88,10 @@
 .mou-field .input { font-weight: 400; }
 .mou-field textarea.input { min-height: 64px; resize: vertical; }
 .mou-field input[readonly] { background: #eef1f6; color: var(--muted); }
+.mou-name-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mou-name-row .input { flex: 1 1 200px; min-width: 0; }
+.mou-name-row .btn-secondary { flex: 0 0 auto; min-height: 40px; }
+.mou-name-hint { font-weight: 400; font-size: 0.8rem; line-height: 1.35; }
 .mou-panel .mou-circles { margin-top: 0; }
 .mou-panel-actions { margin-top: 12px; }
 .mou-interns-title { margin: 18px 0 8px; }

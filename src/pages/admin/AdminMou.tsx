@@ -110,6 +110,72 @@ export default function AdminMou() {
   }
 
   /**
+   * Renames a company on every intern, or merges it into an existing company when the
+   * new name matches one. This is how a duplicate company card is removed: open the
+   * extra card and merge it into the name that should be kept.
+   */
+  function renameCompany(g: Group, rawName: string) {
+    const name = rawName.trim().replace(/\s+/g, " ");
+    if (!name) {
+      toast("Please type a company name.", "error");
+      return;
+    }
+    const newKey = companyKey(name);
+    const sameKey = newKey === g.key;
+    const beforeStudents = students;
+    const beforeMou = mou;
+
+    const nextStudents = students.map((st) =>
+      companyKey(st.company) === g.key ? { ...st, company: name } : st
+    );
+    const moved = nextStudents.filter((st, i) => st.company !== beforeStudents[i].company).length;
+    if (moved === 0 && sameKey) return;
+
+    save("ojt_students", nextStudents);
+
+    if (!sameKey) {
+      // Keep the target company's MOU record when it already exists; fill its blanks
+      // from the old record, then drop the old one.
+      const oldRec = mou.find((m) => m.companyKey === g.key);
+      const target = mou.find((m) => m.companyKey === newKey);
+      let nextMou = mou.filter((m) => m.companyKey !== g.key);
+      if (oldRec && target) {
+        nextMou = nextMou.map((m) =>
+          m.companyKey === newKey
+            ? {
+                ...m,
+                address: m.address || oldRec.address,
+                contactPerson: m.contactPerson || oldRec.contactPerson,
+                contactNumber: m.contactNumber || oldRec.contactNumber,
+                email: m.email || oldRec.email,
+              }
+            : m
+        );
+      } else if (oldRec) {
+        nextMou = [...nextMou, { ...oldRec, companyKey: newKey }];
+      }
+      persist(nextMou);
+    } else {
+      // Same company, only the spelling/capitalization changed.
+      persist([...mou]);
+    }
+
+    toast(
+      sameKey
+        ? `${name}: name updated for ${moved} intern${moved === 1 ? "" : "s"}.`
+        : `${moved} intern${moved === 1 ? "" : "s"} moved to ${name}.`,
+      "success",
+      {
+        label: "Undo",
+        run: () => {
+          save("ojt_students", beforeStudents);
+          persist(beforeMou);
+        },
+      }
+    );
+  }
+
+  /**
    * Prints one consolidated MOU for the company. flushSync makes sure the print layout
    * is already on the page before the browser opens the print dialog.
    */
@@ -161,6 +227,10 @@ export default function AdminMou() {
 
   const statusOf = (key: string) => mouRecord(mou, key).status;
   const count = (s: MouStatus) => groups.filter((g) => statusOf(g.key) === s).length;
+  // Every company spelling used by any intern, for the rename/merge suggestions.
+  const companyNames = [...new Set(students.map((st) => st.company?.trim()).filter(Boolean))].sort(
+    (a, b) => a.localeCompare(b)
+  );
   const isOpen = (key: string) => Boolean(q) || open.includes(key);
   const toggle = (key: string) =>
     setOpen(open.includes(key) ? open.filter((k) => k !== key) : [...open, key]);
@@ -179,7 +249,8 @@ export default function AdminMou() {
         <h1>MOU</h1>
         <p className="muted">
           One MOU per company, shared by every intern there. Open a company to update its address and
-          contact details, set the signature/notarization status, and print the consolidated MOU.
+          contact details, set the signature/notarization status, and print the consolidated MOU. If
+          the same company appears twice, open the extra card and merge it into the one to keep.
         </p>
 
         <div className="pager section-tabs">
@@ -230,9 +301,9 @@ export default function AdminMou() {
               const record = mouRecord(mou, g.key);
               return (
                 <CompanyCard
-                  // A saved change (save, status, undo) remounts the card, so its form
+                  // A saved change (save, status, undo, rename) remounts the card, so its form
                   // always starts from what the server now has.
-                  key={JSON.stringify(record)}
+                  key={`${g.key}\u0000${g.name}\u0000${JSON.stringify(record)}`}
                   group={g}
                   record={record}
                   expanded={isOpen(g.key)}
@@ -241,6 +312,8 @@ export default function AdminMou() {
                   onSave={(fields) => saveDetails(g, fields)}
                   onStatus={(status, fields) => setStatus(g, status, fields)}
                   onPrint={() => printCompany(g)}
+                  onRename={(name) => renameCompany(g, name)}
+                  companyNames={companyNames}
                 />
               );
             })}
@@ -264,23 +337,29 @@ function CompanyCard({
   record,
   expanded,
   showSection,
+  companyNames,
   onToggle,
   onSave,
   onStatus,
   onPrint,
+  onRename,
 }: {
   group: Group;
   record: MouRecord;
   expanded: boolean;
   showSection: boolean;
+  companyNames: string[];
   onToggle: () => void;
   onSave: (fields: ContactFields) => void;
   onStatus: (status: MouStatus, fields: ContactFields) => void;
   onPrint: () => void;
+  onRename: (name: string) => void;
 }) {
   const [fields, setFields] = useState<ContactFields>(() => fieldsOf(record));
+  const [name, setName] = useState(group.key ? group.name : "");
   const [dirty, setDirty] = useState(false);
-  useDirty(`mou-${group.key}`, dirty);
+  const [nameDirty, setNameDirty] = useState(false);
+  useDirty(`mou-${group.key}`, dirty || nameDirty);
   const bodyId = `mou-co-${safeId(group.key)}`;
   const radioName = `mou-company-${safeId(group.key)}`;
   const current = MOU_STATUSES.indexOf(record.status);
@@ -288,6 +367,11 @@ function CompanyCard({
   function change(name: keyof ContactFields, value: string) {
     setFields((f) => ({ ...f, [name]: value }));
     setDirty(true);
+  }
+
+  function changeName(value: string) {
+    setName(value);
+    setNameDirty(true);
   }
 
   function save() {
@@ -298,6 +382,27 @@ function CompanyCard({
   function choose(status: MouStatus) {
     onStatus(status, fields);
     setDirty(false);
+  }
+
+  const trimmed = name.trim().replace(/\s+/g, " ");
+  const targetKey = companyKey(trimmed);
+  const match = companyNames.find((n) => companyKey(n) === targetKey);
+  const merging = Boolean(match) && targetKey !== group.key;
+  const changed = trimmed !== "" && (targetKey !== group.key || trimmed !== group.name);
+  const renameLabel = merging ? `Merge into ${match}` : "Rename company";
+
+  function rename() {
+    if (!changed) return;
+    if (merging && match) {
+      const n = group.all.length;
+      const ok = window.confirm(
+        `Merge ${group.name === NO_COMPANY ? "the interns with no company" : group.name} into ${match}?\n\n` +
+          `${n} intern${n === 1 ? "" : "s"} will move to ${match} and this card will disappear.`
+      );
+      if (!ok) return;
+    }
+    onRename(trimmed);
+    setNameDirty(false);
   }
 
   return (
@@ -332,10 +437,45 @@ function CompanyCard({
                 </button>
               </div>
               <div className="mou-fields">
-                <label className="mou-field">
-                  <span>Company name</span>
-                  <input className="input" value={group.name} readOnly />
-                </label>
+                <div className="mou-field">
+                  <label htmlFor={`mou-name-${safeId(group.key)}`}>Company name</label>
+                  <div className="mou-name-row">
+                    <input
+                      id={`mou-name-${safeId(group.key)}`}
+                      className="input"
+                      list={`mou-names-${safeId(group.key)}`}
+                      value={name}
+                      onChange={(e) => changeName(e.target.value)}
+                      placeholder={
+                        group.key ? "Company name" : "Type a company name to assign these interns"
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={rename}
+                      disabled={!changed}
+                    >
+                      {renameLabel}
+                    </button>
+                  </div>
+                  <datalist id={`mou-names-${safeId(group.key)}`}>
+                    {companyNames.map((n) => (
+                      <option key={n} value={n} />
+                    ))}
+                  </datalist>
+                  {merging && (
+                    <span className="mou-name-hint">
+                      Merging moves these {group.all.length} intern
+                      {group.all.length === 1 ? "" : "s"} into {match} and removes this extra card.
+                    </span>
+                  )}
+                  {!merging && changed && (
+                    <span className="mou-name-hint">
+                      This renames the company on every intern shown here.
+                    </span>
+                  )}
+                </div>
                 <label className="mou-field">
                   <span>Address</span>
                   <textarea
