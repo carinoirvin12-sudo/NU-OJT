@@ -27,8 +27,35 @@ import type { SchoolActivity } from "../../lib/activities";
 
 const WEEKS_KEY = "ojt_report_weeks"; // week columns the admin added (shared with Weekly Reports)
 const KEY = "ojt_dtr_records";
+const REPORTS_KEY = "ojt_reports";
 
 const today = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD
+
+/** Keeps the weekly report in sync with a DTR record: same week gets the DTR's date as "passed". */
+function syncReportDate(studentId: string, weekNo: number, dateRecorded: string) {
+  if (!weekNo || !dateRecorded) return;
+  const reports = load<WeeklyReport[]>(REPORTS_KEY, []);
+  const idx = reports.findIndex((r) => r.studentId === studentId && r.weekNo === weekNo);
+  if (idx >= 0) {
+    if (reports[idx].submittedOn === dateRecorded) return;
+    const next = [...reports];
+    next[idx] = { ...next[idx], submittedOn: dateRecorded };
+    save(REPORTS_KEY, next);
+    return;
+  }
+  save(REPORTS_KEY, [
+    ...reports,
+    {
+      id: crypto.randomUUID(),
+      studentId,
+      weekNo,
+      weekStart: "",
+      weekEnd: "",
+      accomplishments: "",
+      submittedOn: dateRecorded,
+    },
+  ]);
+}
 
 function blank(studentId: string, week = "") {
   return { studentId, week, periodStart: "", periodEnd: "", totalHours: "", dateRecorded: today() };
@@ -433,6 +460,7 @@ export default function AdminDTR() {
           setRecords(next);
           save(KEY, next);
         }
+        // Grid edits hours only; don't re-sync here or a manually cleared report would come back.
       } else {
         const created: DtrRecord = {
           id: crypto.randomUUID(),
@@ -446,6 +474,8 @@ export default function AdminDTR() {
         const next = [...records, created];
         setRecords(next);
         save(KEY, next);
+        // New DTR entry has a date, so mark that week as passed automatically.
+        syncReportDate(ce.studentId, ce.week + 1, created.dateRecorded);
       }
     }
     if (move !== "none") {
@@ -556,6 +586,7 @@ export default function AdminDTR() {
       : [...records, { id: crypto.randomUUID(), ...data }];
     setRecords(next);
     save(KEY, next);
+    syncReportDate(studentId, weekNo, dateRecorded);
     toast(editingId ? "DTR record saved." : "DTR record added.");
     close();
   }
