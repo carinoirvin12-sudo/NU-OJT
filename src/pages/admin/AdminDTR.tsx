@@ -74,39 +74,6 @@ const entryOf = (r: DtrRecord): WeekEntry => ({
   periodEnd: r.periodEnd,
 });
 
-/**
- * Uses the recorded dates to put a student's week entries in order: the earliest dated paper
- * belongs to Week 1, the next to Week 2, and so on. The whole entry moves (hours + date + period),
- * while record IDs, student, and week numbers stay where they are. Records without a date are
- * left alone, so they never take someone else's paper.
- */
-function autoOrderStudent(records: DtrRecord[], studentId: string) {
-  const dated = records
-    .filter((r) => r.studentId === studentId && r.weekNo && r.dateRecorded)
-    .sort((a, b) => a.dateRecorded.localeCompare(b.dateRecorded) || (a.weekNo! - b.weekNo!));
-  const weeks = dated.map((r) => r.weekNo!).sort((a, b) => a - b);
-  const wanted = new Map<number, WeekEntry>();
-  weeks.forEach((week, i) => wanted.set(week, entryOf(dated[i])));
-
-  const changes: { week: number; date: string }[] = [];
-  const next = records.map((r) => {
-    if (!r.weekNo || !r.dateRecorded) return r;
-    const entry = wanted.get(r.weekNo);
-    if (!entry) return r;
-    if (
-      entry.dateRecorded === r.dateRecorded &&
-      entry.totalHours === r.totalHours &&
-      entry.periodStart === r.periodStart &&
-      entry.periodEnd === r.periodEnd
-    ) {
-      return r;
-    }
-    changes.push({ week: r.weekNo, date: entry.dateRecorded });
-    return { ...r, ...entry };
-  });
-  return { next, changes };
-}
-
 /** Makes every affected weekly report show the date its DTR week ended up with. */
 function syncReportWeeks(studentId: string, records: DtrRecord[], weeks: Iterable<number>) {
   for (const week of new Set(weeks)) {
@@ -684,22 +651,13 @@ export default function AdminDTR() {
       totalHours: hours,
       dateRecorded,
     };
-    const saved = editingId
+    const next = editingId
       ? records.map((r) => (r.id === editingId ? { ...r, ...data } : r))
       : [...records, { id: crypto.randomUUID(), ...data }];
-    // The date the admin just entered decides which week the paper belongs to. Put every dated
-    // week of this student in order automatically, moving hours and period with each paper.
-    const { next, changes } = autoOrderStudent(saved, studentId);
     setRecords(next);
     save(KEY, next);
-    syncReportWeeks(studentId, next, [weekNo, ...changes.map((c) => c.week)]);
-    toast(
-      changes.length
-        ? "DTR saved. Week entries were put in order by date."
-        : editingId
-          ? "DTR record saved."
-          : "DTR record added."
-    );
+    syncReportDate(studentId, weekNo, dateRecorded);
+    toast(editingId ? "DTR record saved." : "DTR record added.");
     close();
   }
 
@@ -873,10 +831,6 @@ export default function AdminDTR() {
       {open && (
         <div className="card">
           <h1>{editingId ? "Edit DTR Record" : "Add DTR Record"}</h1>
-          <p className="muted">
-            Saving a date automatically puts this student's dated weeks in order: earliest date in
-            Week 1, next in Week 2, and so on. Hours and reports follow the paper.
-          </p>
           <div className="form-grid">
             <label>
               Student ({section})
