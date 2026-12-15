@@ -105,6 +105,9 @@ export default function AdminDTR() {
   // Typing hours straight into a grid cell: { studentId, week (0-based), value }
   const [cellEdit, setCellEdit] = useState<{ studentId: string; week: number; value: string } | null>(null);
   const cellRef = useRef(cellEdit);
+  // Swapping the recorded dates (and period ranges) of two weeks of the same student
+  const [swap, setSwap] = useState<{ studentId: string; from: string; to: string } | null>(null);
+  const [swapError, setSwapError] = useState("");
   // Week columns added with "+ Week" (remembered, and shared with the Weekly Reports page)
   const [extra, setExtraState] = useState(() => load<number>(WEEKS_KEY, 0));
   const setExtra = (n: number) => {
@@ -121,7 +124,7 @@ export default function AdminDTR() {
     setRecords(load(KEY, []));
     setEvals(load(EVAL_KEY, []));
   });
-  useDirty("admin-dtr", open || !!cellEdit);
+  useDirty("admin-dtr", open || !!cellEdit || !!swap);
 
   // Same order as the Excel (by row), then by name for students added by hand.
   const sortedStudents = [...students].sort(
@@ -227,6 +230,12 @@ export default function AdminDTR() {
   // Records imported from Excel have no period; only old records that have one show the period fields.
   const editingOld = editingId ? records.find((r) => r.id === editingId) : undefined;
   const showPeriod = !!editingOld?.periodStart;
+  // Weeks that actually have a DTR record for the student in the swap dialog.
+  const swapWeeks = swap
+    ? slotsOf(swap.studentId).flatMap((r, i) => (r ? [i + 1] : []))
+    : [];
+  const swapFromRec = swap ? slotsOf(swap.studentId)[Number(swap.from) - 1] : undefined;
+  const swapToRec = swap ? slotsOf(swap.studentId)[Number(swap.to) - 1] : undefined;
 
   /** Downloads the students shown (same filters and order) as an Excel file with numbers in the week columns. */
   async function exportExcel() {
@@ -514,6 +523,55 @@ export default function AdminDTR() {
     setOpen(false);
     setEditingId(null);
     setError("");
+  }
+
+  function openSwap(studentId: string, week: number) {
+    if (!isAdmin) {
+      toast("Only an admin can change DTR dates.", "error");
+      return;
+    }
+    setSwap({ studentId, from: String(week), to: "" });
+    setSwapError("");
+  }
+
+  function closeSwap() {
+    setSwap(null);
+    setSwapError("");
+  }
+
+  /**
+   * Exchanges the dates (and any period range) of two DTR weeks without touching the record IDs,
+   * student, hours, or week numbers. The paired Weekly Report dates follow the DTR dates.
+   */
+  function swapDates() {
+    if (!swap) return;
+    const a = Number(swap.from);
+    const b = Number(swap.to);
+    if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b < 1 || a === b) {
+      setSwapError("Choose two different weeks.");
+      return;
+    }
+    const recA = slotsOf(swap.studentId)[a - 1];
+    const recB = slotsOf(swap.studentId)[b - 1];
+    if (!recA || !recB) {
+      setSwapError("Both weeks need a DTR record to swap dates.");
+      return;
+    }
+    const next = records.map((r) => {
+      if (r.id === recA.id) {
+        return { ...r, dateRecorded: recB.dateRecorded, periodStart: recB.periodStart, periodEnd: recB.periodEnd };
+      }
+      if (r.id === recB.id) {
+        return { ...r, dateRecorded: recA.dateRecorded, periodStart: recA.periodStart, periodEnd: recA.periodEnd };
+      }
+      return r;
+    });
+    setRecords(next);
+    save(KEY, next);
+    syncReportDate(swap.studentId, a, recB.dateRecorded);
+    syncReportDate(swap.studentId, b, recA.dateRecorded);
+    toast(`Week ${a} and Week ${b} dates swapped. Weekly Report dates updated.`);
+    closeSwap();
   }
 
   function submit() {
@@ -850,6 +908,67 @@ export default function AdminDTR() {
         </div>
       )}
 
+      {swap && (
+        <div className="card">
+          <h1>Swap DTR dates</h1>
+          <p className="muted">
+            Exchanges the recorded dates (and period ranges, if any) between two weeks. Hours,
+            record IDs, student, and week numbers stay the same. The Weekly Report dates follow the
+            new dates.
+          </p>
+          <div className="form-grid">
+            <label>
+              Student
+              <input
+                className="input"
+                value={
+                  students.find((s) => s.id === swap.studentId)?.name ?? "Unknown student"
+                }
+                readOnly
+              />
+            </label>
+            <label>
+              Week A
+              <select
+                value={swap.from}
+                onChange={(e) => setSwap({ ...swap, from: e.target.value })}
+              >
+                {swapWeeks.map((w) => (
+                  <option key={w} value={w}>Week {w}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Week B
+              <select
+                value={swap.to}
+                onChange={(e) => setSwap({ ...swap, to: e.target.value })}
+              >
+                <option value="">Choose a week</option>
+                {swapWeeks.map((w) => (
+                  <option key={w} value={w}>Week {w}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {swapFromRec && swapToRec && (
+            <p className="muted">
+              Week {swap.from}: {formatDate(swapFromRec.dateRecorded)} &rarr; will get{" "}
+              {formatDate(swapToRec.dateRecorded)} &middot; Week {swap.to}:{" "}
+              {formatDate(swapToRec.dateRecorded)} &rarr; will get{" "}
+              {formatDate(swapFromRec.dateRecorded)}.
+            </p>
+          )}
+          {swapError && <p className="error">{swapError}</p>}
+          <button className="btn-add" onClick={swapDates}>
+            Swap dates
+          </button>
+          <button className="btn-link" onClick={closeSwap}>
+            Cancel
+          </button>
+        </div>
+      )}
+
       <div className="card grid-card print-landscape">
         <div className="page-head">
           <h1>Daily Time Record</h1>
@@ -1159,6 +1278,16 @@ export default function AdminDTR() {
                                 }}
                               >
                                 Details
+                              </button>
+                              <button
+                                className="cell-detail"
+                                title="Swap this date with another week"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openSwap(s.id, i + 1);
+                                }}
+                              >
+                                Swap date
                               </button>
                               <button
                                 className="cell-detail danger"
