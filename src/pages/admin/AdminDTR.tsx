@@ -65,6 +65,56 @@ function daysBetween(start: string, end: string) {
   return Math.round((new Date(end).getTime() - new Date(start).getTime()) / 86400000);
 }
 
+type WeekEntry = Pick<DtrRecord, "totalHours" | "dateRecorded" | "periodStart" | "periodEnd">;
+
+const entryOf = (r: DtrRecord): WeekEntry => ({
+  totalHours: r.totalHours,
+  dateRecorded: r.dateRecorded,
+  periodStart: r.periodStart,
+  periodEnd: r.periodEnd,
+});
+
+/**
+ * Uses the recorded dates to put a student's week entries in order: the earliest dated paper
+ * belongs to Week 1, the next to Week 2, and so on. The whole entry moves (hours + date + period),
+ * while record IDs, student, and week numbers stay where they are. Records without a date are
+ * left alone, so they never take someone else's paper.
+ */
+function autoOrderStudent(records: DtrRecord[], studentId: string) {
+  const dated = records
+    .filter((r) => r.studentId === studentId && r.weekNo && r.dateRecorded)
+    .sort((a, b) => a.dateRecorded.localeCompare(b.dateRecorded) || (a.weekNo! - b.weekNo!));
+  const weeks = dated.map((r) => r.weekNo!).sort((a, b) => a - b);
+  const wanted = new Map<number, WeekEntry>();
+  weeks.forEach((week, i) => wanted.set(week, entryOf(dated[i])));
+
+  const changes: { week: number; date: string }[] = [];
+  const next = records.map((r) => {
+    if (!r.weekNo || !r.dateRecorded) return r;
+    const entry = wanted.get(r.weekNo);
+    if (!entry) return r;
+    if (
+      entry.dateRecorded === r.dateRecorded &&
+      entry.totalHours === r.totalHours &&
+      entry.periodStart === r.periodStart &&
+      entry.periodEnd === r.periodEnd
+    ) {
+      return r;
+    }
+    changes.push({ week: r.weekNo, date: entry.dateRecorded });
+    return { ...r, ...entry };
+  });
+  return { next, changes };
+}
+
+/** Makes every affected weekly report show the date its DTR week ended up with. */
+function syncReportWeeks(studentId: string, records: DtrRecord[], weeks: Iterable<number>) {
+  for (const week of new Set(weeks)) {
+    const rec = records.find((r) => r.studentId === studentId && r.weekNo === week);
+    if (rec?.dateRecorded) syncReportDate(studentId, week, rec.dateRecorded);
+  }
+}
+
 // Arrow keys: [rows down, weeks right]
 const ARROWS: Record<string, [number, number]> = {
   ArrowUp: [-1, 0],
@@ -540,8 +590,8 @@ export default function AdminDTR() {
   }
 
   /**
-   * Exchanges the dates (and any period range) of two DTR weeks without touching the record IDs,
-   * student, hours, or week numbers. The paired Weekly Report dates follow the DTR dates.
+   * Exchanges two whole week entries (hours + date + period) without touching the record IDs,
+   * student, or week numbers. The paired Weekly Report dates follow the DTR dates.
    */
   function swapDates() {
     if (!swap) return;
@@ -554,23 +604,18 @@ export default function AdminDTR() {
     const recA = slotsOf(swap.studentId)[a - 1];
     const recB = slotsOf(swap.studentId)[b - 1];
     if (!recA || !recB) {
-      setSwapError("Both weeks need a DTR record to swap dates.");
+      setSwapError("Both weeks need a DTR record to swap.");
       return;
     }
     const next = records.map((r) => {
-      if (r.id === recA.id) {
-        return { ...r, dateRecorded: recB.dateRecorded, periodStart: recB.periodStart, periodEnd: recB.periodEnd };
-      }
-      if (r.id === recB.id) {
-        return { ...r, dateRecorded: recA.dateRecorded, periodStart: recA.periodStart, periodEnd: recA.periodEnd };
-      }
+      if (r.id === recA.id) return { ...r, ...entryOf(recB) };
+      if (r.id === recB.id) return { ...r, ...entryOf(recA) };
       return r;
     });
     setRecords(next);
     save(KEY, next);
-    syncReportDate(swap.studentId, a, recB.dateRecorded);
-    syncReportDate(swap.studentId, b, recA.dateRecorded);
-    toast(`Week ${a} and Week ${b} dates swapped. Weekly Report dates updated.`);
+    syncReportWeeks(swap.studentId, next, [a, b]);
+    toast(`Week ${a} and Week ${b} entries swapped. Weekly Report dates updated.`);
     closeSwap();
   }
 
@@ -639,13 +684,22 @@ export default function AdminDTR() {
       totalHours: hours,
       dateRecorded,
     };
-    const next = editingId
+    const saved = editingId
       ? records.map((r) => (r.id === editingId ? { ...r, ...data } : r))
       : [...records, { id: crypto.randomUUID(), ...data }];
+    // The date the admin just entered decides which week the paper belongs to. Put every dated
+    // week of this student in order automatically, moving hours and period with each paper.
+    const { next, changes } = autoOrderStudent(saved, studentId);
     setRecords(next);
     save(KEY, next);
-    syncReportDate(studentId, weekNo, dateRecorded);
-    toast(editingId ? "DTR record saved." : "DTR record added.");
+    syncReportWeeks(studentId, next, [weekNo, ...changes.map((c) => c.week)]);
+    toast(
+      changes.length
+        ? "DTR saved. Week entries were put in order by date."
+        : editingId
+          ? "DTR record saved."
+          : "DTR record added."
+    );
     close();
   }
 
@@ -819,6 +873,10 @@ export default function AdminDTR() {
       {open && (
         <div className="card">
           <h1>{editingId ? "Edit DTR Record" : "Add DTR Record"}</h1>
+          <p className="muted">
+            Saving a date automatically puts this student's dated weeks in order: earliest date in
+            Week 1, next in Week 2, and so on. Hours and reports follow the paper.
+          </p>
           <div className="form-grid">
             <label>
               Student ({section})
@@ -910,11 +968,10 @@ export default function AdminDTR() {
 
       {swap && (
         <div className="card">
-          <h1>Swap DTR dates</h1>
+          <h1>Swap DTR weeks</h1>
           <p className="muted">
-            Exchanges the recorded dates (and period ranges, if any) between two weeks. Hours,
-            record IDs, student, and week numbers stay the same. The Weekly Report dates follow the
-            new dates.
+            Exchanges two whole week entries — hours, date, and period range — while record IDs,
+            student, and week numbers stay the same. The Weekly Report dates follow the new dates.
           </p>
           <div className="form-grid">
             <label>
@@ -953,15 +1010,15 @@ export default function AdminDTR() {
           </div>
           {swapFromRec && swapToRec && (
             <p className="muted">
-              Week {swap.from}: {formatDate(swapFromRec.dateRecorded)} &rarr; will get{" "}
-              {formatDate(swapToRec.dateRecorded)} &middot; Week {swap.to}:{" "}
-              {formatDate(swapToRec.dateRecorded)} &rarr; will get{" "}
-              {formatDate(swapFromRec.dateRecorded)}.
+              Week {swap.from} ({formatDate(swapFromRec.dateRecorded)}, {swapFromRec.totalHours}{" "}
+              hrs) &rarr; will get Week {swap.to}'s entry ({formatDate(swapToRec.dateRecorded)},{" "}
+              {swapToRec.totalHours} hrs) &middot; Week {swap.to} &rarr; will get Week {swap.from}'s
+              entry.
             </p>
           )}
           {swapError && <p className="error">{swapError}</p>}
           <button className="btn-add" onClick={swapDates}>
-            Swap dates
+            Swap weeks
           </button>
           <button className="btn-link" onClick={closeSwap}>
             Cancel
@@ -1281,13 +1338,13 @@ export default function AdminDTR() {
                               </button>
                               <button
                                 className="cell-detail"
-                                title="Swap this date with another week"
+                                title="Swap this week's entry with another week"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   openSwap(s.id, i + 1);
                                 }}
                               >
-                                Swap date
+                                Swap weeks
                               </button>
                               <button
                                 className="cell-detail danger"
